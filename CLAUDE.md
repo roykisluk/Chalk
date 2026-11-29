@@ -45,7 +45,8 @@ Math-o-mir-style term picking for Roy's Obsidian vault (iCloud, `iCloud~md~obsid
   plugin, installed 2026-11-29), `\color{#rrggbb}{…}` in the current stroke colour, scale 1.3; any Hebrew → plain text.
   Esc cancels. Double-click a LaTeX label → the same editor with its source. The toolbar's A is still Excalidraw's text.
   A vertical **strip** on the left edge: Roy's 6 colours, solid/dashed/dotted (set the next stroke and the selection;
-  labels are redrawn in the new colour), axes (click = origin, 360 up × 400 right, no labels: Roy adds them with T). Tools Roy never
+  labels are redrawn in the new colour), axes (click = origin, 360 up × 400 right, then the label editor opens at the top of the vertical axis — type, Enter —
+  then at the end of the horizontal one; an empty Enter skips a label, Esc skips both). Tools Roy never
   used (rectangle, diamond, ellipse, image, sticky note) are hidden by CSS; their keys still work. A **laser** button
   sits at the end of Excalidraw's main toolbar (a copy of its eraser button, re-added by a MutationObserver when the
   toolbar is redrawn); **K** selects it by key position, so the Hebrew layout's ל works too.
@@ -268,4 +269,10 @@ Suite's), so key handling can be tested without real typing.
   template, `updateScene({appState: {currentItemRoughness: 0}})`, `view.save()`. A drawing made with Excalidraw's own
   create command then starts at 0, and Chalk's axes (which use the current roughness) come out at 0. Old drawings keep
   their saved sloppiness. A 0-byte `Untitled.md` at the vault root (18:58, during the demo) left alone — unclear origin.
+- 2026-11-29 — Axes labels (Roy: "I'll type Y, Enter, X, Enter"): `labelEditor`/`placeLabel` take a `next` step, run after
+  a label is placed (or skipped when empty), carried through the reopen-on-LaTeX-error path; Esc drops it. Checked:
+  Y/X land at the old P/Q spots; Esc on the first editor leaves the axes and no labels. **Template trap:** the first
+  template (made with `ea.create`) also froze black #000, hachure fill, Virgil font, sharp corners and grid 1, and a
+  new drawing came up with orange strokes. Fixed by reading a plain new drawing's appState (template renamed away for a
+  moment) and writing exactly that, roughness 0, into the template: a new drawing now differs from plain only there.
 

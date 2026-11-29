@@ -929,8 +929,8 @@ class Chalk extends Plugin {
   }
 
   // A small markdown editor at (x, y) on screen holding $src$ (Latex Suite previews it). Enter or a click elsewhere
-  // places the label at scene point `at` (replacing `old`); Esc cancels.
-  labelEditor(view, x, y, at, src, color, old) {
+  // places the label at scene point `at` (replacing `old`), then runs `next`; Esc cancels (and drops `next`).
+  labelEditor(view, x, y, at, src, color, old, next) {
     color = color || view.excalidrawAPI.getAppState().currentItemStrokeColor;
     const box = document.body.createDiv({ cls: "chalk-label" });
     box.style.left = x + "px"; box.style.top = y + "px";
@@ -947,7 +947,7 @@ class Chalk extends Plugin {
       const text = ed.editor.getValue();
       window.removeEventListener("pointerdown", outside, true);
       ed.destroy(); box.remove();
-      if (keep) this.placeLabel(view, at, text, color, old, x, y);
+      if (keep) this.placeLabel(view, at, text, color, old, x, y, next);
     };
     const outside = (e) => { if (!box.contains(e.target)) close(true); };
     window.addEventListener("pointerdown", outside, true);
@@ -961,9 +961,9 @@ class Chalk extends Plugin {
     ed.editor.focus();
   }
 
-  async placeLabel(view, at, src, color, old, x, y) {
+  async placeLabel(view, at, src, color, old, x, y, next) {
     const r = labelTex(src, color);
-    if (!r) return;
+    if (!r) return next?.();                        // empty: nothing to place, go on
     if (r.tex && !this.app.plugins.plugins["excalidraw-extras"])
       return new Notice("Chalk: math labels need the Excalidraw Extras plugin (Settings → Community plugins).", 10000);
     const ea = window.ExcalidrawAutomate.getAPI(view), st = view.excalidrawAPI.getAppState();
@@ -975,11 +975,13 @@ class Chalk extends Plugin {
       await ea.addElementsToView(false, false, true);   // save=false, as Excalidraw's own LaTeX insert (true leaves a placeholder)
     } catch (err) {
       new Notice("Chalk: " + (err.message || "MathJax couldn't read that LaTeX."), 8000);
-      if (x != null) this.labelEditor(view, x, y, at, src.replace(/^\s*\$+|\$+\s*$/g, ""), color, old);   // back, to fix it
+      if (x != null) return this.labelEditor(view, x, y, at, src.replace(/^\s*\$+|\$+\s*$/g, ""), color, old, next);   // back, to fix it
     } finally { ea.destroy(); }
+    next?.();
   }
 
-  // Two axes from the clicked origin, unlabelled (Roy adds the labels himself, with T).
+  // Two axes from the clicked origin, then the label editor at the vertical axis's top and, after Enter, at the
+  // horizontal axis's end (Roy types e.g. Y, Enter, X, Enter; an empty Enter skips one, Esc skips both).
   async axes(view, p) {
     const ea = window.ExcalidrawAutomate.getAPI(view);
     try {
@@ -989,6 +991,11 @@ class Chalk extends Plugin {
       ea.addLine([[p.x, p.y], [p.x + AXES.right, p.y]]);
       await ea.addElementsToView(false, false, true);
     } finally { ea.destroy(); }
+    const label = (sx, sy, next) => {
+      const at = this.toScreen(view, sx, sy);
+      this.labelEditor(view, at.x, at.y, { x: sx, y: sy }, "", INK[0], null, next);
+    };
+    label(p.x - 28, p.y - AXES.up - 12, () => label(p.x + AXES.right + 8, p.y - 10));
   }
 
   // Colour or dash for the next stroke and for what's selected. LaTeX labels are redrawn in the new colour.
