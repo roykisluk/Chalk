@@ -317,3 +317,19 @@ Suite's), so key handling can be tested without real typing.
   probe note and image deleted. An embed typed through the link suggester also counts (one change) — fine for a
   question. Second screenshot in the same question: no second marker (unit test).
 
+- 2026-11-29 — README cheatsheet + one demo GIF per feature (Roy: "inside the public repo"). Recorder `dev/demo.mjs`
+  (`node dev/demo.mjs <name…|all>` → `docs/<name>.gif`), run against Roy's real Obsidian: a storyboard of CDP screenshots
+  (one per step) cropped to the demo pane, with a drawn pointer + ⌥/T badge and a caption in the view header (CDP shots
+  show no mouse). Made-up math only; the question screenshot is `dev/question.png` (made-up, rendered with lualatex).
+  Everything it creates (notes, PDFs, slides folder, drawing, date-named note, `;dU` snippet, Chalk `data.json`
+  `exported`/`texHash` entries) is removed in `finally`, and layout + zoom are restored; checked with `find -newer`.
+  Traps: (1) Roy's window is zoomed ×1.728, so screenshot clips in CSS px were off → `webFrame.setZoomFactor(1)` while
+  recording, plus an emulated 820×560 @2x window. (2) Obsidian's own `.metadata-container` rule beats a plain class
+  selector → `!important`. (3) Toasts (Chalk's "wrote …pdf", Latex Suite's "reloaded 390 snippets") leaked into later
+  demos → `.notice-container` hidden. (4) Excalidraw: an origin click near the bottom hit the zoom bar, so no axes, and
+  the typed "p" then picked the pencil → the drawing demo uses a 700 px tall window; after a label editor closes, a
+  synthetic `l` key didn't reach Excalidraw → `setActiveTool({type: "line"})`. (5) The view header showed the drawing's
+  folder path (`Archive / Excalidraw / …`) → header title hidden. (6) `magick -font Helvetica-Bold` isn't found by name
+  → the Arial Bold file path. **Found and fixed:** ⌥ click after a control word glued the terms (`x^\alpha` then
+  `y^{1-\alpha}` → `x^\alphay^{…}`, an undefined `\alphay`) → `spaced()` in `insert` adds a space when a term starting
+  with a letter follows `\word`.

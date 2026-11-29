@@ -1346,7 +1346,8 @@ class Chalk extends Plugin {
   insert(text) {
     const editor = this.target;
     if (!editor || !text) return;
-    editor.replaceSelection(text);
+    const c = editor.getCursor("from");
+    editor.replaceSelection(spaced(editor.getLine(c.line).slice(0, c.ch), text));
     editor.focus();
   }
 
@@ -1403,7 +1404,11 @@ class Chalk extends Plugin {
   }
 }
 
+// x^\alpha + y would read as \alphay: a term starting with a letter after a control word gets a space.
+function spaced(before, text) { return /\\[A-Za-z]+$/.test(before) && /^[A-Za-z]/.test(text) ? " " + text : text; }
+
 module.exports = Chalk;
+module.exports.spaced = spaced;
 module.exports.pickTerm = pickTerm;
 module.exports.mathRanges = mathRanges;
 module.exports.wholeEquation = wholeEquation;

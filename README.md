@@ -1,0 +1,73 @@
+# Chalk
+
+An Obsidian plugin for writing and teaching math. You can pick LaTeX terms by clicking, write derivations without typing
+`align`, keep math left-to-right in Hebrew notes, export handouts and beamer slides to PDF, and draw graphs in Excalidraw
+with LaTeX labels. Desktop only.
+
+## Cheatsheet
+
+| Do | Get |
+|---|---|
+| **⌥ click** a term, raw or rendered | The term is inserted at the cursor, with its sub/superscripts. Clicking an operator or a blank spot inserts the whole equation. |
+| **⌥ drag** over raw LaTeX | The dragged span is inserted at the cursor. |
+| **Enter** at the end of a `$$` block | The block becomes `aligned`, with `&` before the first relation, and a new `&` row opens. **Enter** on that empty row ends the derivation. **Shift+Enter** is a plain newline. |
+| ⌘P **Merge into one derivation** | The `$$` blocks around the cursor (only blank lines between them) become one `aligned` block. |
+| A Hebrew note | Math stays left-to-right, in the source and rendered. `\text{עברית}` reads correctly. |
+| A new note | It is named by date: `DD-MM-YY`, then `_2`, `_3`. |
+| ⌘P **Set note preset** | Adds front matter `chalk: recitation \| problem-set \| notes \| slides`. |
+| `----` (recitation) | Starts the next question ("שאלה N:"). In problem-set notes, `#` is a question and `##` a part. |
+| ⌘P **New question** | Inserts `----`, a line for the screenshot, and `פתרון:` (`Solution:` in English notes). |
+| A `פתרון:` line | The solution runs to the next `----` or heading. It is tinted in the editor and framed in the PDF. `> [!solution]` also works. |
+| Paste a screenshot into a question | `פתרון:` is added below it, if the question has none yet. |
+| `$$` blocks in a note with a `chalk:` preset | "(N)" shows beside them: one number per run of blocks, on its last row, the same as in the PDF. |
+| ⌘P **Export PDF** / **…without solutions** | Writes `<note>.pdf` / `<note> - questions.pdf` next to the note (pandoc + LuaLaTeX). A PDF that Chalk didn't write is never overwritten. |
+| **Export PDF** with `chalk: slides` | Writes `<note> slides/` with a plain beamer `.tex` and its PDF. `#` makes a section, `##` a slide, `----` an untitled slide, and a `. . .` line a pause. A `.tex` you have edited is never overwritten. |
+| ⌘P **Save selection as snippet** / **Snippets** | Saves a Latex Suite snippet (default trigger `;…`, options `mA`), or opens a searchable table with New / Edit / Delete. |
+| Excalidraw: **T**, then click | Opens a LaTeX label editor; your Latex Suite snippets work in it. **Enter** places the label in the current colour, **Esc** cancels. Hebrew stays plain text. Double-click a label to edit it. |
+| Excalidraw strip (left edge) | Six colours and solid / dashed / dotted, for the next stroke and the selection. The axes button: click the origin, then type the y label, Enter, the x label, Enter. |
+| Excalidraw: **K** | Laser pointer (it also has a toolbar button). **T** and **K** work on the Hebrew keyboard layout. |
+
+## Demos
+
+**⌥ click a rendered term**
+![Option+click a rendered equation](docs/pick-rendered.gif)
+
+**⌥ click / ⌥ drag raw LaTeX**
+![Option+click and Option+drag in raw LaTeX](docs/pick-raw.gif)
+
+**Derivations: Enter**
+![Enter turns a $$ block into an aligned derivation](docs/derivation.gif)
+
+**Merge into one derivation**
+![Merge separate $$ blocks](docs/merge.gif)
+
+**Hebrew notes**
+![Math stays left-to-right in Hebrew](docs/hebrew.gif)
+
+**Recitation: preset, question, solution, PDF**
+![Recitation preset to PDF](docs/recitation.gif)
+
+**Snippets**
+![Save selection as snippet, the table, the trigger](docs/snippets.gif)
+
+**Date names**
+![New note named by date](docs/date-name.gif)
+
+**Slides**
+![Slides preset to beamer PDF](docs/slides.gif)
+
+**Excalidraw**
+![Strip, axes, LaTeX label, laser](docs/excalidraw.gif)
+
+## Needs
+
+- Obsidian desktop (tested on 1.15).
+- [Latex Suite](https://github.com/artisticat1/obsidian-latex-suite) for snippets.
+- [Excalidraw](https://github.com/zsviczian/obsidian-excalidraw-plugin) with **Excalidraw Extras** for LaTeX labels.
+- For PDF export: [pandoc](https://pandoc.org) and LuaLaTeX. Hebrew needs the `culmus` fonts (in TeX Live).
+
+To install, copy `main.js`, `manifest.json` and `styles.css` into `<vault>/.obsidian/plugins/chalk/` (`./install.sh`
+does this for one fixed vault), then enable Chalk under Settings → Community plugins.
+
+From the terminal: `node dev/export.js note.md out.pdf [--no-solutions]`. To re-record the GIFs, start Obsidian with
+`--remote-debugging-port=9333` and run `node dev/demo.mjs all`.

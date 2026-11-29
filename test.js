@@ -3,7 +3,7 @@ require("./dev/stub.js");
 const assert = require("assert");
 const { pickTerm, mathRanges, wholeEquation, renderedTerm, alignRow, rowsOf, enterEdit, mergeEdit, leaveEdit, dateName,
   exportText, displayTex, shapeAst, questionLabels, equationNumbers, solutionLines, pasteSolution,
-  readSnippets, snippetFile, putSnippet, snippetError, labelTex, labelSource } = require("./main.js");
+  readSnippets, snippetFile, putSnippet, snippetError, labelTex, labelSource, spaced } = require("./main.js");
 
 // click at the first occurrence of `at` (offset k inside it)
 const pick = (s, at, k = 0) => pickTerm(s, s.indexOf(at) + k);
@@ -293,4 +293,7 @@ assert.deepStrictEqual(labelSource("e=mc^2"), { src: "e=mc^2", color: null });  
 const day = new Date(2026, 10, 5), taken = new Set(["05-11-26", "05-11-26_2"]);
 assert.strictEqual(dateName(day, () => false), "05-11-26");
 assert.strictEqual(dateName(day, (n) => taken.has(n)), "05-11-26_3");
+assert.strictEqual(spaced("= x^\\alpha", "y^{1-\\alpha}"), " y^{1-\\alpha}");   // not \\alphay
+assert.strictEqual(spaced("= x^\\alpha", "\\beta"), "\\beta");
+assert.strictEqual(spaced("= x^2", "y"), "y");
 console.log("all passed");
