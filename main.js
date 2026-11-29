@@ -465,7 +465,8 @@ function shapeAst(ast, o) {
   ast.blocks = bs;
   const str = (v) => ({ t: "MetaString", c: String(v) });
   const meta = {};
-  for (const [k, v] of Object.entries(fm)) if (v !== null && v !== "" && typeof v !== "object") meta[k] = typeof v === "boolean" ? { t: "MetaBool", c: v } : str(v);
+  // lang stays out: Chalk sets the language itself; pandoc's common.latex would load babel again ("Option clash").
+  for (const [k, v] of Object.entries(fm)) if (k !== "lang" && v !== null && v !== "" && typeof v !== "object") meta[k] = typeof v === "boolean" ? { t: "MetaBool", c: v } : str(v);
   const title = fm.title || (preset === "recitation" && fm.recitation != null && fm.recitation !== ""
     ? (hebrew ? "פתרון תרגול " : "Recitation ") + fm.recitation : o.name);
   Object.assign(meta, { title: str(title), hebrew: { t: "MetaBool", c: hebrew }, questions: { t: "MetaBool", c: !!PRESETS[preset].questions } });

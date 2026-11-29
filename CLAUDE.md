@@ -333,3 +333,10 @@ Suite's), so key handling can be tested without real typing.
   → the Arial Bold file path. **Found and fixed:** ⌥ click after a control word glued the terms (`x^\alpha` then
   `y^{1-\alpha}` → `x^\alphay^{…}`, an undefined `\alphay`) → `spaced()` in `insert` adds a space when a term starting
   with a letter follows `\word`.
+- 2026-11-29 — Repo made English-first (Roy: "universal"): README rows say Question/Solution, Hebrew moved to an
+  "RTL support" section at the bottom, recitation GIF re-recorded as an English note, `dev/question.png` now English.
+  **Found and fixed:** an English recitation/problem-set note (`lang: en`) failed to export with "Option clash for
+  package babel": `shapeAst` passed every front-matter key to pandoc, and pandoc's `common.latex` loads babel itself
+  when `lang` is set → `lang` is no longer passed (Chalk picks the language via `hebrew`). Test added; English notes with
+  no `lang` never hit it, which is why the 9-note sweep didn't. Open (Roy's call): recitation/problem-set still default to
+  Hebrew unless `lang: en`.

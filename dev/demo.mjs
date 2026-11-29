@@ -180,17 +180,16 @@ const demos = {
     await cursorAfter("סוף"); await cap("rendered too, and \\text{עברית} reads right"); await shot(2800);
   },
   async recitation() {
-    await note("Chalk demo.md", "|", { h: 470, fm: true });
-    await palette("preset", "Set note preset"); await sleep(300); await type("rec"); await cap("pick a preset"); await shot(1400);
-    await enter(); await sleep(500);
-    await js(`const f = app.workspace.getActiveFile(); await app.fileManager.processFrontMatter(f, (fm) => { fm.course = "מיקרו א"; fm.recitation = 3; });
+    await note("Chalk demo.md", "---\nlang: en\n---\n|", { h: 470, fm: true });   // recitation is Hebrew unless lang: en
+    await palette("preset", "Set note preset → recitation"); await sleep(300); await type("rec"); await enter(); await sleep(500);
+    await js(`const f = app.workspace.getActiveFile(); await app.fileManager.processFrontMatter(f, (fm) => { fm.course = "Microeconomics"; fm.recitation = 3; });
       const ed = app.workspace.activeEditor.editor; ed.focus(); ed.setCursor(ed.lastLine(), 0);`);
     await sleep(400); await cap("front matter added"); await shot(1400); await js(`document.body.addClass("demo-nofm")`);
     await type("----"); await enter(); await enter(); await cap("---- starts a question"); await shot(1400);
     await js(`chalkDemo.notes.push("chalk-demo-q1.png"); const old = app.vault.getAbstractFileByPath("chalk-demo-q1.png"); if (old) await app.vault.delete(old);
       await app.vault.createBinary("chalk-demo-q1.png", new Uint8Array(a[0]).buffer);`, [...fs.readFileSync("dev/question.png")]);
-    await put("![[chalk-demo-q1.png]]"); await sleep(800); await cap("paste a screenshot → פתרון: added"); await shot(2000);
-    await put("מקסום תועלת בכפוף לאילוץ התקציב:\n$$x^* = \\frac{\\alpha I}{p_x}$$\n");
+    await put("![[chalk-demo-q1.png]]"); await sleep(800); await cap("paste a screenshot → Solution: added"); await shot(2000);
+    await put("Maximize utility subject to the budget constraint:\n$$x^* = \\frac{\\alpha I}{p_x}$$\n");
     await js(`const ed = app.workspace.activeEditor.editor; ed.setCursor(ed.lastLine(), 0);`); await sleep(600);
     await cap("solution lines tinted, live math, (1)"); await shot(2400);
     const a = await exported("chalk:export-pdf", "Chalk demo.pdf"), b = await exported("chalk:export-pdf-questions", "Chalk demo - questions.pdf");

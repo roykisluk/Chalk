@@ -179,6 +179,8 @@ assert.ok(!a.blocks.some((b) => b.t === "Plain"));                              
 a = shapeAst(note(), { fm: {}, text: "English only", name: "N", solutions: true, images: new Map() });
 assert.deepStrictEqual([a.meta.title.c, a.meta.hebrew.c, a.meta.questions.c], ["N", false, false]);  // no preset → notes
 assert.ok(a.blocks.some((b) => b.t === "HorizontalRule"));
+a = shapeAst(note(), { fm: { chalk: "recitation", lang: "en", recitation: 3 }, name: "N", solutions: true, images: new Map() });
+assert.deepStrictEqual([a.meta.title.c, a.meta.hebrew.c, a.meta.lang], ["Recitation 3", false, undefined]);  // lang not passed to pandoc
 
 // Slides: plain beamer for a later restyle — callouts → blocks, unnumbered math, images fit the slide, no questions
 const deck = () => ({ meta: {}, blocks: [

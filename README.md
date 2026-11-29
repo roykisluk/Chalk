@@ -1,8 +1,8 @@
 # Chalk
 
 An Obsidian plugin for writing and teaching math. You can pick LaTeX terms by clicking, write derivations without typing
-`align`, keep math left-to-right in Hebrew notes, export handouts and beamer slides to PDF, and draw graphs in Excalidraw
-with LaTeX labels. Desktop only.
+`align`, export problem sets, recitation handouts and beamer slides to PDF, and draw graphs in Excalidraw with LaTeX
+labels. Desktop only. Right-to-left (Hebrew) notes are supported too: see [RTL support](#rtl-support).
 
 ## Cheatsheet
 
@@ -12,20 +12,19 @@ with LaTeX labels. Desktop only.
 | **⌥ drag** over raw LaTeX | The dragged span is inserted at the cursor. |
 | **Enter** at the end of a `$$` block | The block becomes `aligned`, with `&` before the first relation, and a new `&` row opens. **Enter** on that empty row ends the derivation. **Shift+Enter** is a plain newline. |
 | ⌘P **Merge into one derivation** | The `$$` blocks around the cursor (only blank lines between them) become one `aligned` block. |
-| A Hebrew note | Math stays left-to-right, in the source and rendered. `\text{עברית}` reads correctly. |
 | A new note | It is named by date: `DD-MM-YY`, then `_2`, `_3`. |
-| ⌘P **Set note preset** | Adds front matter `chalk: recitation \| problem-set \| notes \| slides`. |
-| `----` (recitation) | Starts the next question ("שאלה N:"). In problem-set notes, `#` is a question and `##` a part. |
-| ⌘P **New question** | Inserts `----`, a line for the screenshot, and `פתרון:` (`Solution:` in English notes). |
-| A `פתרון:` line | The solution runs to the next `----` or heading. It is tinted in the editor and framed in the PDF. `> [!solution]` also works. |
-| Paste a screenshot into a question | `פתרון:` is added below it, if the question has none yet. |
+| ⌘P **Set note preset** | Adds front matter `chalk: recitation \| problem-set \| notes \| slides`. Recitation and problem-set notes need `lang: en` for English (see [RTL support](#rtl-support)). |
+| `----` (recitation) | Starts the next question ("Question N."). In problem-set notes, `#` is a question and `##` a part. |
+| ⌘P **New question** | Inserts `----`, a line for the screenshot, and `Solution:`. |
+| A `Solution:` line | The solution runs to the next `----` or heading. It is tinted in the editor, framed in the PDF, and left out of the PDF without solutions. `> [!solution]` also works. |
+| Paste a screenshot into a question | `Solution:` is added below it, if the question has none yet. |
 | `$$` blocks in a note with a `chalk:` preset | "(N)" shows beside them: one number per run of blocks, on its last row, the same as in the PDF. |
 | ⌘P **Export PDF** / **…without solutions** | Writes `<note>.pdf` / `<note> - questions.pdf` next to the note (pandoc + LuaLaTeX). A PDF that Chalk didn't write is never overwritten. |
 | **Export PDF** with `chalk: slides` | Writes `<note> slides/` with a plain beamer `.tex` and its PDF. `#` makes a section, `##` a slide, `----` an untitled slide, and a `. . .` line a pause. A `.tex` you have edited is never overwritten. |
 | ⌘P **Save selection as snippet** / **Snippets** | Saves a Latex Suite snippet (default trigger `;…`, options `mA`), or opens a searchable table with New / Edit / Delete. |
-| Excalidraw: **T**, then click | Opens a LaTeX label editor; your Latex Suite snippets work in it. **Enter** places the label in the current colour, **Esc** cancels. Hebrew stays plain text. Double-click a label to edit it. |
+| Excalidraw: **T**, then click | Opens a LaTeX label editor; your Latex Suite snippets work in it. **Enter** places the label in the current colour, **Esc** cancels. Double-click a label to edit it. |
 | Excalidraw strip (left edge) | Six colours and solid / dashed / dotted, for the next stroke and the selection. The axes button: click the origin, then type the y label, Enter, the x label, Enter. |
-| Excalidraw: **K** | Laser pointer (it also has a toolbar button). **T** and **K** work on the Hebrew keyboard layout. |
+| Excalidraw: **K** | Laser pointer (it also has a toolbar button). |
 
 ## Demos
 
@@ -44,10 +43,6 @@ with LaTeX labels. Desktop only.
 ### Merge into one derivation
 
 ![Merge separate display blocks](docs/merge.gif)
-
-### Hebrew notes
-
-![Math stays left-to-right in Hebrew](docs/hebrew.gif)
 
 ### Recitation: preset, question, solution, PDF
 
@@ -74,10 +69,24 @@ with LaTeX labels. Desktop only.
 - Obsidian desktop (tested on 1.15).
 - [Latex Suite](https://github.com/artisticat1/obsidian-latex-suite) for snippets.
 - [Excalidraw](https://github.com/zsviczian/obsidian-excalidraw-plugin) with **Excalidraw Extras** for LaTeX labels.
-- For PDF export: [pandoc](https://pandoc.org) and LuaLaTeX. Hebrew needs the `culmus` fonts (in TeX Live).
+- For PDF export: [pandoc](https://pandoc.org) and LuaLaTeX.
 
 To install, copy `main.js`, `manifest.json` and `styles.css` into `<vault>/.obsidian/plugins/chalk/` (`./install.sh`
 does this for one fixed vault), then enable Chalk under Settings → Community plugins.
 
 From the terminal: `node dev/export.js note.md out.pdf [--no-solutions]`. To re-record the GIFs, start Obsidian with
 `--remote-debugging-port=9333` and run `node dev/demo.mjs all`.
+
+## RTL support
+
+Chalk was built for Hebrew teaching notes, and right-to-left notes work throughout:
+
+- Math stays left-to-right in RTL lines, in the source and rendered, and `\text{…}` in Hebrew isn't letter-reversed.
+- Recitation and problem-set notes are Hebrew by default: questions read "שאלה N:", parts "א.", and the solution marker
+  is `פתרון:`. Add `lang: en` to the front matter for English. A note without a `chalk:` key exports as a recitation
+  if it contains Hebrew, and as English notes otherwise.
+- The PDF is set right-to-left in David CLM / Nachlieli CLM (the `culmus` fonts, in TeX Live), with the math LTR.
+- In Excalidraw, a Hebrew label stays plain text, and **T** and **K** work on the Hebrew keyboard layout.
+- Slides are English only for now.
+
+![Math stays left-to-right in a Hebrew note](docs/hebrew.gif)
