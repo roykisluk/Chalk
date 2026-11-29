@@ -46,7 +46,9 @@ Math-o-mir-style term picking for Roy's Obsidian vault (iCloud, `iCloud~md~obsid
   Esc cancels. Double-click a LaTeX label → the same editor with its source. The toolbar's A is still Excalidraw's text.
   A vertical **strip** on the left edge: Roy's 6 colours, solid/dashed/dotted (set the next stroke and the selection;
   labels are redrawn in the new colour), laser, axes (click = origin, 360 up × 400 right, P/Q labels). Tools Roy never
-  used (rectangle, diamond, ellipse, image, sticky note) are hidden by CSS; their keys still work.
+  used (rectangle, diamond, ellipse, image, sticky note) are hidden by CSS; their keys still work. A **laser** button
+  sits at the end of Excalidraw's main toolbar (a copy of its eraser button, re-added by a MutationObserver when the
+  toolbar is redrawn); **K** selects it by key position, so the Hebrew layout's ל works too.
 
 ## Rules
 - Source of truth is this folder. `./install.sh` runs `node test.js` then copies `main.js` + `manifest.json` + `styles.css`
@@ -249,4 +251,12 @@ Suite's), so key handling can be tested without real typing.
   typing `;mux` gave `;\mu x` (its `mu` → `\mu` ran first). Triggers whose letters contain `mu`, `pi`, `nu`, `xi`, `eta`…
   can't be typed. Open: should *Save selection as snippet* warn about such triggers? (Roy's call.) Also: Escape, not
   `.modal-close-button`, closes the Snippets table cleanly — the close button left one modal holding focus.
+- 2026-11-29 — Laser on Excalidraw's main toolbar (Roy). Excalidraw already maps K to the laser, but by letter, so on the
+  Hebrew layout (ל on KeyK) nothing happened → Chalk's `drawKey` takes K by `e.code`, like T. The button is a clone of
+  the eraser button (native look, Excalidraw's `ToolIcon--checked` for the pressed state, synced in `syncStrip`); the
+  clone carried the eraser's "E" hint under the new "K" → `icon.empty()` before `setIcon`. The toolbar mounts after
+  Chalk's strip and React can redraw it → a MutationObserver on `contentEl` re-adds it. Checked in Roy's Obsidian:
+  click, K, ל, T still arms the label editor, pressed state follows the tool, button back after closing and reopening
+  the drawing. Excalidraw's own "more tools" ⋮ shows the laser icon while it's active — that's its menu, not a copy.
+  Demo files from the walkthrough deleted (Roy).
 

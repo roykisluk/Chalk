@@ -101,3 +101,6 @@ mjx-container {
 	box-shadow: var(--shadow-l);
 }
 .chalk-label .cm-gutters { display: none; }
+
+/* The laser button Chalk adds to Excalidraw's main toolbar: Obsidian's icon, in Excalidraw's icon colour. */
+.excalidraw .chalk-laser .ToolIcon__icon svg { color: var(--icon-fill-color); }

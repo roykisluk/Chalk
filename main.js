@@ -848,7 +848,7 @@ class Chalk extends Plugin {
     this.registerEvent(this.app.workspace.on("layout-change", strips));
     this.registerEvent(this.app.workspace.on("active-leaf-change", strips));
     this.app.workspace.onLayoutReady(strips);
-    this.register(() => { this.disarm(); document.querySelectorAll(".chalk-strip, .chalk-label").forEach((el) => el.remove()); });
+    this.register(() => { this.disarm(); document.querySelectorAll(".chalk-strip, .chalk-label, .chalk-laser").forEach((el) => el.remove()); });
   }
 
   // ----- Excalidraw -----
@@ -882,15 +882,17 @@ class Chalk extends Plugin {
     this.armed = null;
   }
 
-  // T (by key position, so it works on the Hebrew layout too) arms the label editor; Excalidraw's text tool is the toolbar's A.
+  // T arms the label editor (Excalidraw's text tool is the toolbar's A); K = laser. By key position, so the Hebrew
+  // layout works too (Excalidraw's own K reads the letter, so ל did nothing).
   drawKey(e) {
     if (e.key === "Escape" && this.armed) return this.disarm();
-    if (e.code !== "KeyT" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat) return;
+    if (!/^Key[TK]$/.test(e.code) || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat) return;
     if (e.target.closest?.("input, textarea, [contenteditable='true']") || document.querySelector(".modal-container")) return;
     const view = this.drawView();
     if (!view) return;
     this.stop(e);
-    this.arm(view, "label");
+    if (e.code === "KeyK") view.excalidrawAPI.setActiveTool({ type: "laser" });
+    else this.arm(view, "label");
   }
 
   drawDown(e) {
@@ -1012,6 +1014,9 @@ class Chalk extends Plugin {
   strip(view) {
     if (!view?.containerEl || view.containerEl.querySelector(":scope > .chalk-strip")) return;
     const bar = view.containerEl.createDiv({ cls: "chalk-strip" });   // not contentEl: Excalidraw empties that on load
+    const mo = new MutationObserver(() => this.laserButton(view));    // the toolbar appears late and is redrawn
+    mo.observe(view.contentEl, { childList: true, subtree: true });
+    this.register(() => mo.disconnect());
     const btn = (label, data, run) => {
       const b = bar.createEl("button", { attr: { "aria-label": label } });
       Object.assign(b.dataset, data);
@@ -1028,7 +1033,32 @@ class Chalk extends Plugin {
     this.syncStrip(view);
   }
 
+  // A laser button at the end of Excalidraw's main toolbar: a copy of its eraser button, so it looks native.
+  laserButton(view) {
+    const eraser = view.contentEl.querySelector('.App-toolbar [data-testid="toolbar-eraser"]');
+    if (!eraser) return;
+    let b = eraser.parentElement.querySelector(":scope > .chalk-laser");
+    if (!b) {
+      b = eraser.cloneNode(true);
+      b.classList.add("chalk-laser");
+      Object.assign(b.dataset, { testid: "toolbar-chalk-laser" });
+      b.setAttribute("aria-label", "Laser pointer");
+      b.setAttribute("aria-keyshortcuts", "K");
+      b.title = "Laser pointer — K";
+      const icon = b.querySelector(".ToolIcon__icon");
+      icon.empty();
+      setIcon(icon, "wand");
+      icon.createSpan({ cls: "ToolIcon__keybinding", text: "K" });
+      b.onclick = () => view.excalidrawAPI.setActiveTool({ type: "laser" });
+      eraser.after(b);
+    }
+    const on = view.excalidrawAPI?.getAppState?.().activeTool.type === "laser";
+    b.toggleClass("ToolIcon--checked", on);
+    b.setAttribute("aria-pressed", String(on));
+  }
+
   syncStrip(view) {
+    this.laserButton(view);
     const bar = view.containerEl.querySelector(":scope > .chalk-strip"), st = view.excalidrawAPI?.getAppState?.();
     if (!bar || !st) return;
     for (const b of bar.children) b.toggleClass("is-active", b.dataset.ink === st.currentItemStrokeColor ||
