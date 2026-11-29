@@ -503,12 +503,14 @@ $body$
 `;
 
 // Slides: plain beamer that pdflatex and lualatex both build, so a later pass can restyle it (Roy applies jambro).
-const BEAMER = String.raw`% Sketch exported by Chalk from an Obsidian note. Plain beamer: restyle it (e.g. jambro) in a copy.
-% Chalk's next export overwrites this file only while it is unedited.
+const BEAMER = String.raw`% Sketch exported by Chalk from an Obsidian note. Plain beamer: restyle it (e.g. jambro) in place or in
+% a copy of this whole folder. Chalk's next export overwrites this file only while it is unedited.
 \documentclass[aspectratio=169,11pt]{beamer}
+% The body needs these lines; keep them when you replace the preamble.
 \usepackage{amsmath,amssymb,cancel,longtable,booktabs,array}
 \providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
 \newcounter{none}  % pandoc's tables: \def\LTcaptype{none}
+% Look only:
 \setbeamertemplate{navigation symbols}{}
 \setbeamertemplate{footline}{\hfill\insertframenumber\,/\,\inserttotalframenumber\hspace{1em}\vspace{0.6em}}
 \AtBeginSection{\frame{\sectionpage}}
@@ -1106,8 +1108,8 @@ class Chalk extends Plugin {
     const data = (await this.loadData()) || {}, mine = data.exported || [];   // PDFs Chalk wrote: the only ones it overwrites
     if (!mine.includes(rel) && (await adapter.exists(rel)))
       return new Notice("Chalk: " + rel + " already exists and Chalk didn't write it. Rename it or the note.", 10000);
-    const hash = (s) => require("crypto").createHash("sha1").update(s).digest("hex"), texHash = data.texHash || {};
-    if (slides && (await adapter.exists(texRel)) && hash(await adapter.read(texRel)) !== texHash[texRel])
+    const hash = (s) => require("crypto").createHash("sha1").update(s).digest("hex"), t0 = Date.now();
+    if (slides && (await adapter.exists(texRel)) && hash(await adapter.read(texRel)) !== (data.texHash || {})[texRel])
       return new Notice("Chalk: " + texRel + " was edited after Chalk wrote it. Move or rename it to export again.", 10000);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chalk-"));
     const busy = new Notice("Chalk: exporting " + name + ".pdf…", 0);
@@ -1116,8 +1118,7 @@ class Chalk extends Plugin {
       const { missing, warnings } = await exportPdf({ text, name: file.basename, out, solutions, dir, fm,
         resolve: (src) => this.embed(src, file) });
       fs.rmSync(dir, { recursive: true, force: true });
-      if (slides) texHash[texRel] = hash(fs.readFileSync(adapter.getFullPath(texRel), "utf8"));
-      await this.saveData({ ...data, exported: mine.includes(rel) ? mine : [...mine, rel], ...(slides ? { texHash } : {}) });
+      if (!mine.includes(rel)) await this.saveData({ ...data, exported: [...mine, rel] });
       if (warnings) console.warn("Chalk export:", warnings);
       new Notice("Chalk: wrote " + name + ".pdf" + (missing.length ? "\nNot found: " + missing.join(", ") : ""), missing.length ? 10000 : 4000);
       require("electron").shell.openPath(out);
@@ -1125,7 +1126,14 @@ class Chalk extends Plugin {
       console.error("Chalk export failed; its files are in", dir, e);
       const msg = /ENOENT/.test(e.message) ? "pandoc not found (brew install pandoc)" : e.message.split("\n").slice(-4).join("\n");
       new Notice("Chalk: export failed. " + msg, 15000);
-    } finally { busy.hide(); }
+    } finally {
+      busy.hide();
+      const tex = adapter.getFullPath(texRel);   // written this run, even if the PDF build then failed
+      if (slides && fs.existsSync(tex) && fs.statSync(tex).mtimeMs >= t0) {
+        const d = (await this.loadData()) || {};
+        await this.saveData({ ...d, texHash: { ...d.texHash, [texRel]: hash(fs.readFileSync(tex, "utf8")) } });
+      }
+    }
   }
 
   // An embed, resolved the way Obsidian does. Excalidraw drawings are rendered now (auto-export is off in Roy's vault).

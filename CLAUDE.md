@@ -229,10 +229,17 @@ Suite's), so key handling can be tested without real typing.
   text, not a pause (hard_line_breaks keeps it in the paragraph) → `exportText` gives it its own paragraph. (2) pandoc's
   tables write `\def\LTcaptype{none}`; without its template → "No counter 'none' defined" → `\newcounter{none}`.
   (3) Code blocks came out as pandoc's `Shaded`/`Highlighting` macros → `--syntax-highlighting=none` (plain verbatim).
-  Checks: synthetic deck (sections, pauses, callouts, code, image, table) builds with lualatex (Chalk) and pdflatex
-  (latexmk, jambro's engine), 9 pages each; real Obsidian 1.15.1: export → folder with .tex/.pdf/img0.png, re-export
-  overwrites, an edited .tex is refused and kept, no equation numbers or question labels in a slides note; then deleted
-  and Chalk's `data.json` entries removed. Not checked: applying jambro to an export (Roy's next step), Excalidraw
-  drawings in slides (same `embed` path as the PDF export), Hebrew. Defaults Roy may want changed: folder next to the
-  note; images ignore a set width; section pages from `\AtBeginSection` (jambro skips non-frame macros, but this one is
-  in the preamble).
+  (4) (review) The hash was saved only after the PDF built, so a LaTeX error in the note left an unhashed .tex and the
+  next export was refused as "edited" → the hash is saved in `finally` whenever this run wrote the .tex.
+  Checks: synthetic deck (sections, pauses, callouts, code, image, table): lualatex via Chalk and bare `pdflatex` twice
+  on the .tex alone in a clean folder — 0 `^!` errors, producer pdfTeX, 9 pages each. (A first pdflatex check was
+  void: Roy's latexmkrc sends output to `.aux/`, so the PDF counted was the copied lualatex one.) **jambro:** the same
+  .tex with its "Look only" lines swapped for `\usetheme{jambro}` + palette A + `jambro-cmmath` (TEXINPUTS as
+  `giv_jambro/latexmkrc`) builds with 0 errors, but the `\AtBeginSection` section page vanishes (8 pages) — jambro's
+  non-frame skip again; the restyle writes dividers out as literal frames. Real Obsidian 1.15.1: export → folder with
+  .tex/.pdf/img0.png, re-export overwrites, an edited .tex is refused and kept; `\nosuchmacro` → export fails, fixed →
+  exports (no false refusal), then edit → refused; no equation numbers or question labels in a slides note; test files
+  and Chalk's `data.json` entries removed. Trap: `$$\frac{a$$` is not a LaTeX error test — pandoc reads unbalanced
+  math as text. Not checked: Excalidraw drawings in slides (same `embed` path as the PDF export), Hebrew.
+  Defaults Roy may want changed: folder next to the note; images ignore a set width; image files are `img0.png`… by
+  order, so a re-export can swap them under a restyled copy left in the same folder.
