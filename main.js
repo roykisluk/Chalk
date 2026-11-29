@@ -9,7 +9,7 @@
 const { Plugin, MarkdownView, Notice, Modal, Setting, SuggestModal, TFolder, normalizePath, loadMathJax,
   setIcon } = require("obsidian");
 const { EditorView, Decoration, ViewPlugin, Direction, keymap } = require("@codemirror/view");
-const { RangeSetBuilder, Prec } = require("@codemirror/state");
+const { RangeSetBuilder, Prec, EditorState } = require("@codemirror/state");
 
 // ---------- pure LaTeX term picker (tested in test.js) ----------
 
@@ -198,6 +198,15 @@ function enterEdit(doc, pos) {
   return { from: r.start, to: r.end, insert: before + tail, cursor: r.start + before.length };
 }
 
+// The cursor left a $$ block (old → pos) whose aligned ends in Chalk's empty "&" row (Enter was never pressed on
+// it) → {from, to, insert} dropping that row and the "\\" before it, or null.
+function leaveEdit(doc, old, pos) {
+  const r = mathRanges(doc).find((m) => m.display && old >= m.start && old <= m.end);
+  if (!r || (pos >= r.start && pos <= r.end)) return null;
+  const tex = doc.slice(r.from, r.to), m = /[ \t]*\\\\[ \t]*\n[ \t]*&[ \t]*(?=\n[ \t]*\\end\{aligned\}\s*$)/.exec(tex);
+  return m && /^\s*\\begin\{aligned\}/.test(tex) ? { from: r.from + m.index, to: r.from + m.index + m[0].length, insert: "" } : null;
+}
+
 // The run of $$ blocks around pos (only blank lines between them) → one aligned block. {from, to, insert} or {error}.
 function mergeEdit(doc, pos) {
   const ds = mathRanges(doc).filter((m) => m.display);
@@ -210,6 +219,14 @@ function mergeEdit(doc, pos) {
   if (texs.some((t) => /\\(tag|label)\b/.test(t))) return { error: "A block has \\tag or \\label, which aligned can't hold." };
   if (texs.some((t) => OTHER_ENV.test(t) && !WRAP.test(t))) return { error: "A block uses another environment (gather, equation…)." };
   return { from: ds[a].start, to: ds[b].end, insert: derivation(texs.flatMap(rowsOf)) };
+}
+
+// A new note's name: today as DD-MM-YY (Roy's notes are named so), then _2, _3… while taken(name) says it exists.
+function dateName(d, taken) {
+  const two = (n) => String(n).padStart(2, "0"), base = two(d.getDate()) + "-" + two(d.getMonth() + 1) + "-" + two(d.getFullYear() % 100);
+  let name = base;
+  for (let n = 2; taken(name); n++) name = base + "_" + n;
+  return name;
 }
 
 function wholeEquation(tex) {
@@ -803,6 +820,20 @@ class Chalk extends Plugin {
         scrollIntoView: true, userEvent: "input" });
       return true;
     } }])));
+    // Leaving a derivation by click or arrow drops its empty "&" row (the same tidy-up as Enter on that row).
+    this.registerEditorExtension(EditorState.transactionFilter.of((tr) => {
+      if (tr.docChanged || !tr.selection) return tr;
+      const old = tr.startState.selection.main.head, pos = tr.selection.main.head;
+      const doc = tr.startState.doc.toString(), ed = old !== pos && leaveEdit(doc, old, pos);
+      return ed ? [tr, { changes: { from: ed.from, to: ed.to }, sequential: true }] : tr;
+    }));
+    // A note Obsidian just made as "Untitled" (New note) is named by today's date instead.
+    this.app.workspace.onLayoutReady(() => this.registerEvent(this.app.vault.on("create", (f) => {
+      if (f.extension !== "md" || !/^Untitled( \d+)?$/.test(f.basename)) return;
+      const dir = f.parent && !f.parent.isRoot() ? f.parent.path + "/" : "";
+      const name = dateName(new Date(), (n) => !!this.app.vault.getAbstractFileByPath(dir + n + ".md"));
+      this.app.fileManager.renameFile(f, dir + name + ".md");
+    })));
     this.addCommand({ id: "merge-derivation", name: "Merge into one derivation", editorCallback: (editor) => {
       const ed = mergeEdit(editor.getValue(), editor.posToOffset(editor.getCursor()));
       if (ed.error) return new Notice(ed.error);
@@ -1266,6 +1297,8 @@ module.exports.alignRow = alignRow;
 module.exports.rowsOf = rowsOf;
 module.exports.enterEdit = enterEdit;
 module.exports.mergeEdit = mergeEdit;
+module.exports.leaveEdit = leaveEdit;
+module.exports.dateName = dateName;
 module.exports.exportText = exportText;
 module.exports.displayTex = displayTex;
 module.exports.shapeAst = shapeAst;

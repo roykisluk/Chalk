@@ -10,8 +10,12 @@ Math-o-mir-style term picking for Roy's Obsidian vault (iCloud, `iCloud~md~obsid
 - **Derivations (v0.3):** Enter at the end of a `$$` block's last row wraps it in `aligned` (first time), puts `&` before
   each row's first depth-0 relation and opens a new row pre-filled with `&`; Enter on that empty row ends the derivation
   below the block. Shift+Enter stays a plain newline. Steps aside in `align`/`cases`/other envs (Latex Suite owns those).
+  Leaving the block by click or arrow (not Enter on the empty row) drops that empty `&` row too (`leaveEdit`, a CM6
+  transactionFilter on selection-only moves; Cmd+Z brings it back).
   Command **Merge into one derivation**: the run of `$$` blocks around the cursor (only blank lines between) → one
   `aligned` block; refuses blocks with `\tag`/`\label` or gather/equation.
+- **Date names:** a note Obsidian creates as "Untitled…" (New note) is renamed to today, `DD-MM-YY` like Roy's notes,
+  then `_2`, `_3`… in the same folder (`dateName`). Existing notes are never renamed.
 - **Export PDF (v0.4):** commands *Export PDF* / *Export PDF without solutions* write `<note>.pdf` /
   `<note> - questions.pdf` next to the note and open it; an existing PDF Chalk didn't write is never overwritten. Pipeline: `exportText` (Obsidian-only markdown → pandoc
   markdown) → `pandoc -t json` → `shapeAst` (all reshaping, in JS, tested) → `pandoc -f json` + lualatex with the
@@ -275,4 +279,13 @@ Suite's), so key handling can be tested without real typing.
   template (made with `ea.create`) also froze black #000, hachure fill, Virgil font, sharp corners and grid 1, and a
   new drawing came up with orange strokes. Fixed by reading a plain new drawing's appState (template renamed away for a
   moment) and writing exactly that, roughness 0, into the template: a new drawing now differs from plain only there.
+- 2026-11-29 — Roy's first real recitation note showed "(1)" a line below its derivation: he left each derivation
+  by clicking out, so the empty `&` row Enter opens stayed (only Enter on that row removes it). The PDF already drops
+  empty rows (`rowsOf`), only the editor showed it → `leaveEdit` drops it when the cursor leaves the block. In a
+  transactionFilter, `[tr, {changes, sequential: true}]` keeps the clicked cursor position (checked: "aft|er line").
+  Test trap: `editor:undo` via `executeCommandById` without editor focus does nothing — `editor.undo()` after focus works.
+- 2026-11-29 — Date names (Roy: "auto name the note with today's date, _2, _3"). Format DD-MM-YY because his notes are
+  named `05-11-26`, `05-11-26-2` (his old suffix is `-2`; he asked for `_2`). Hook: `vault.on("create")`, registered
+  in `onLayoutReady` (before that, create fires for every file at load), basename `Untitled( N)?`, then
+  `fileManager.renameFile`. Checked with Obsidian's New note twice → `29-11-26`, `29-11-26_2`; both deleted after.
 

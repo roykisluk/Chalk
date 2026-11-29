@@ -1,7 +1,7 @@
 // Parser check: node test.js  (stubs Obsidian's modules; tests the pure functions only)
 require("./dev/stub.js");
 const assert = require("assert");
-const { pickTerm, mathRanges, wholeEquation, renderedTerm, alignRow, rowsOf, enterEdit, mergeEdit,
+const { pickTerm, mathRanges, wholeEquation, renderedTerm, alignRow, rowsOf, enterEdit, mergeEdit, leaveEdit, dateName,
   exportText, displayTex, shapeAst, questionLabels, equationNumbers,
   readSnippets, snippetFile, putSnippet, snippetError, labelTex, labelSource } = require("./main.js");
 
@@ -108,6 +108,15 @@ assert.strictEqual(enterEdit(...at("$$|$$")), null);                            
 assert.strictEqual(enterEdit(...at("$$\na=b\n|\n$$")), null);                                // blank line, not wrapped
 assert.strictEqual(enterEdit(...at("$$\n\\begin{align}\na &= b|\n\\end{align}\n$$")), null);  // Latex Suite owns align
 assert.strictEqual(enterEdit(...at("$$\nx = \\begin{cases} a \\\\ b|\\end{cases}\n$$")), null); // and cases
+
+// Leaving a derivation by click/arrow (not Enter on the empty row): its empty last "&" row goes
+const lv = (d, from, to) => { const e = leaveEdit(d, from, to); return e && d.slice(0, e.from) + e.insert + d.slice(e.to); };
+assert.strictEqual(lv(d2, c2, d2.length), "text\n$$\n\\begin{aligned}\ny &= a + b \\\\\n&= c\n\\end{aligned}\n$$\nmore");
+assert.strictEqual(lv(d2, c2, 0), lv(d2, c2, d2.length));                                  // up or down
+assert.strictEqual(leaveEdit(d2, c2, c2 - 3), null);                                         // still inside
+assert.strictEqual(leaveEdit(d2, 2, d2.length), null);                                       // wasn't inside
+assert.strictEqual(leaveEdit(d3, d3.indexOf("= c"), d3.length), null);                       // nothing empty to drop
+assert.strictEqual(leaveEdit("$$\n\\begin{aligned}\n&\n\\end{aligned}\n$$\n", 20, 40), null);  // only row: left alone
 
 // Merge: the run around the cursor, stopping at text
 const md = "intro\n$$a = b$$\n\n$$= c$$\n$$\n\\begin{align}\n\\\\\nc &= d\n\\end{align}\n$$\nstep 2\n$$e = f$$";
@@ -227,4 +236,9 @@ assert.strictEqual(L("$$"), null);
 assert.deepStrictEqual(labelSource(L("$Q_m$").tex), { src: "Q_m", color: RED });
 assert.deepStrictEqual(labelSource("e=mc^2"), { src: "e=mc^2", color: null });                    // a formula Chalk didn't make
 
+
+// New notes are named by date, DD-MM-YY like Roy's notes, then _2, _3…
+const day = new Date(2026, 10, 5), taken = new Set(["05-11-26", "05-11-26_2"]);
+assert.strictEqual(dateName(day, () => false), "05-11-26");
+assert.strictEqual(dateName(day, (n) => taken.has(n)), "05-11-26_3");
 console.log("all passed");
