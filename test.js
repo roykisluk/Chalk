@@ -24,7 +24,7 @@ assert.strictEqual(pick(vu, String.raw`\operatorname`), String.raw`\operatorname
 const s = String.raw`G_{A}(\underline{Z_{A}})=\frac{q_{A}h(\underline{Z_{A}})-c_{A}-d}{\delta+ \mu_{n}}=0`;
 assert.strictEqual(pick(s, String.raw`\underline`), String.raw`\underline{Z_{A}}`);
 assert.strictEqual(pick(s, "Z_{A}", 2), String.raw`\underline{Z_{A}}`);        // inside decorator → whole
-assert.strictEqual(pick(s, "q_{A}", 3), "q_{A}");                               // click the T
+assert.strictEqual(pick(s, "q_{A}", 3), "q_{A}");                               // click the A
 assert.strictEqual(pick(s, "h(", 0), String.raw`h(\underline{Z_{A}})`);
 assert.strictEqual(pick(s, String.raw`\frac`), s.slice(s.indexOf(String.raw`\frac`), s.lastIndexOf("=")));
 assert.strictEqual(pick(s, String.raw`\mu`), String.raw`\mu_{n}`);    // inside \frac → inner term
