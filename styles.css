@@ -4,3 +4,19 @@ mjx-container {
 	direction: ltr;
 	unicode-bidi: isolate;
 }
+
+/* Question labels from the note's preset ("שאלה 2:", "א."), so the editor reads like the exported PDF. */
+.cm-line[data-chalk-label]::before {
+	content: attr(data-chalk-label);
+	display: block;
+	font-weight: bold;
+	font-size: 1.15em;
+	margin-top: 0.6em;
+	unicode-bidi: plaintext;  /* "שאלה 2:" reads right-to-left even on an image or math line */
+	text-align: start;
+}
+.cm-line.HyperMD-header[data-chalk-label]::before {
+	display: inline;
+	font-size: 1em;
+	margin-inline-end: 0.4em;
+}

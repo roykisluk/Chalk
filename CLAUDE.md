@@ -12,6 +12,18 @@ Math-o-mir-style term picking for Roy's Obsidian vault (iCloud, `iCloud~md~obsid
   below the block. Shift+Enter stays a plain newline. Steps aside in `align`/`cases`/other envs (Latex Suite owns those).
   Command **Merge into one derivation**: the run of `$$` blocks around the cursor (only blank lines between) → one
   `aligned` block; refuses blocks with `\tag`/`\label` or gather/equation.
+- **Export PDF (v0.4):** commands *Export PDF* / *Export PDF without solutions* write `<note>.pdf` /
+  `<note> - questions.pdf` next to the note and open it; an existing PDF Chalk didn't write is never overwritten. Pipeline: `exportText` (Obsidian-only markdown → pandoc
+  markdown) → `pandoc -t json` → `shapeAst` (all reshaping, in JS, tested) → `pandoc -f json` + lualatex with the
+  `TEMPLATE` string in `main.js` (no Lua filter, no extra files). Each run of `$$` blocks → one `align`, plain rows lined
+  up at `=`, `align`/`aligned` rows kept as typed, one number on the last row. Embeds resolved by Obsidian; Excalidraw
+  drawings rendered on the spot with `ExcalidrawAutomate.getAPI().createPNG` (light, scale 2, printed at half the pixel
+  width = the size Obsidian shows). Terminal twin: `node dev/export.js note.md out.pdf [--no-solutions] [--attachments DIR]`.
+- **Presets:** front matter `chalk: recitation | problem-set | notes` (command *Set note preset* adds the keys).
+  recitation: `----` starts the next question ("שאלה N:"), title "פתרון תרגול N", "א." at a line start is bold;
+  problem-set: `#` = question, `##` = part (א.); notes: English article. `> [!solution]` / `> [!reminder]` / other
+  callouts → framed boxes. No `chalk:` key: Hebrew notes export as recitation, others as notes; the editor's
+  "שאלה N:" labels show only when the key is set. Command *New question* inserts `----` and a line for the screenshot.
 
 ## Rules
 - Source of truth is this folder. `./install.sh` runs `node test.js` then copies `main.js` + `manifest.json` + `styles.css`
@@ -50,7 +62,7 @@ with `node dev/cdp.mjs eval '…'` / `shot`. Profile needs `obsidian.json` listi
 Stop it by PID, never `pkill -f <pattern>` (matches your own shell).
 
 ## Testing in real Obsidian (Mac)
-Only with Roy's OK (he gave it 2026-11-29 for v0.3): quit Obsidian, then `open -a Obsidian --args --remote-debugging-port=9333`
+Roy's standing OK (2026-11-29): use his real Obsidian freely while working on this repo, no need to ask. Quit Obsidian, then `open -a Obsidian --args --remote-debugging-port=9333`
 opens his real vault with DevTools on, driven by the same `dev/cdp.mjs`. Work only in a throwaway note
 (`app.vault.create("Chalk test.md", …)`), delete it after, then `osascript -e 'quit app "Obsidian"'`. A synthetic
 `new KeyboardEvent("keydown", {key: "Enter", keyCode: 13, …})` on `cm.contentDOM` runs the CM6 keymaps (Chalk's and Latex
@@ -116,3 +128,20 @@ Suite's), so key handling can be tested without real typing.
   Merge joined `$$a = b$$` + `$$= c$$` and stopped at a text line. Hebrew line: `0 < α < 1` reads LTR, `\text{מחיר}`
   not reversed, every `mjx-container` computes `direction: ltr`; rendered Option+click on α → `x^\alpha`.
   Not checked on the Mac: Source mode readability.
+- 2026-11-29 — v0.4 export + presets. Spike's Lua filter dropped: `pandoc -t json` → reshape in JS → `pandoc -f json`, so
+  the math merging reuses the tested `rowsOf`/`alignRow`. Problems hit, each fixed:
+  (1) `---` … `----` mid-note parsed as a pandoc *multiline table* (one became a longtable) → read with
+  `-multiline_tables-simple_tables-grid_tables` (Obsidian has pipe tables only); `-yaml_metadata_block` too, front matter
+  goes in from Obsidian's cache. (2) `text\n----` is a setext heading and swallows the line → `exportText` puts a blank line
+  before every rule. (3) `\cancel` undefined (MathJax has it built in) → `cancel` package. (4) A display opening a
+  paragraph gets an empty line above it → `\vspace{-\baselineskip}`; the starred form broke mdframed's top border.
+  (5) Roy's old `align` rows with a leading `&` were re-aligned at `=` → rows from `align`/`aligned` keep `&` as typed.
+  (6) Drawings came out page-wide (PNG has no dpi) → width = half the scale-2 pixels. (7) The "שאלה 1:" label on an image
+  line read "1 שאלה:" → `unicode-bidi: plaintext`. Checks: all 9 of Roy's notes (scratch copies, never committed) build
+  with zero LaTeX errors and no "Missing character" warnings (pandoc reports those as `[WARNING]`); real Obsidian 1.15.1:
+  export with a pasted screenshot + an Excalidraw drawing in 1.5 s, labels, *New question*, *Set note preset*.
+  Defaults Roy may want changed: one equation number per derivation (last row); PDF lands next to the note in the vault.
+  Math is still CM Type 1 (no unicode-math). `==highlight==` prints literally.
+  Export never overwrites a PDF it didn't write: the vault keeps source PDFs (exam sheets) beside notes, so the paths
+  Chalk wrote are kept in its `data.json` (`exported`); any other existing `<note>.pdf` → a Notice, nothing written.
+  Titles with `& % # _ { } $` print literally (pandoc escapes MetaString; checked).

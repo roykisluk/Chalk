@@ -5,7 +5,8 @@
 // Also: math stays left-to-right inside Hebrew (RTL) lines, both in the source and when rendered.
 // Derivations: Enter at the end of a $$ block adds a row, lined up at "=" (aligned written for you);
 // Enter on the empty row ends it. Command "Merge into one derivation" joins a run of $$ blocks.
-const { Plugin, MarkdownView, Notice, loadMathJax } = require("obsidian");
+// Export PDF: pandoc + lualatex, by the note's preset (front matter "chalk: recitation | problem-set | notes").
+const { Plugin, MarkdownView, Notice, SuggestModal, normalizePath, loadMathJax } = require("obsidian");
 const { EditorView, Decoration, ViewPlugin, Direction, keymap } = require("@codemirror/view");
 const { RangeSetBuilder, Prec } = require("@codemirror/state");
 
@@ -216,6 +217,258 @@ function wholeEquation(tex) {
   return tex;
 }
 
+// ---------- Export PDF: note → pandoc JSON AST → reshaped here (tested in test.js) → lualatex ----------
+
+// Presets (front matter "chalk: …"): the keys "Set note preset" adds, and whether the note is Hebrew by default.
+const PRESETS = {
+  recitation: { keys: ["course", "recitation", "date"], hebrew: true, desc: "---- starts the next question (Hebrew handout)" },
+  "problem-set": { keys: ["title", "course", "date"], hebrew: true, desc: "# is a question, ## a part; > [!solution] boxes" },
+  notes: { keys: ["title", "author", "date"], hebrew: false, desc: "English article, numbered sections" },
+};
+const HEB = /[\u0590-\u05FF]/;
+const presetOf = (fm, body) => (PRESETS[fm.chalk] ? fm.chalk : HEB.test(body) ? "recitation" : "notes");
+const hebrewOf = (fm, preset) => (fm.lang ? /^he/.test(fm.lang) : PRESETS[preset].hebrew);
+const SEPARATOR = /^ {0,3}(-{3,}|\*{3,}|_{3,})[ \t]*$/;
+
+// Obsidian-only markdown → what pandoc reads. Embeds become plain images with %-encoded targets (resolved later).
+function exportText(md) {
+  md = md.replace(/^---\n[\s\S]*?\n---[ \t]*(\n|$)/, "")         // front matter: passed separately
+    .replace(/%%[\s\S]*?%%/g, "")                                  // Obsidian comments
+    .replace(/!\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/g, (_, t, w) =>
+      "![](" + encodeURIComponent(t.trim()).replace(/[()]/g, escape) + ")" + (/^\d+$/.test(w || "") ? "{width=" + w + "px}" : ""))
+    .replace(/\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/g, (_, t, a) => a || t)
+    .replace(new RegExp(SEPARATOR.source, "gm"), "\n$1");          // a rule, not a setext heading or list text
+  for (const r of mathRanges(md).reverse())                       // a blank line would end pandoc's $$ early
+    if (r.display) md = md.slice(0, r.from) + md.slice(r.from, r.to).replace(/\n\s*\n/g, "\n") + md.slice(r.to);
+  return md;
+}
+
+// A run of $$ blocks → numbered LaTeX: one align, plain rows lined up at "=", one number on the last row.
+// Blocks in gather/equation/… are kept as they are.
+function displayTex(texs) {
+  const out = [];
+  let rows = [];
+  const flush = () => {
+    if (rows.length) out.push("\\begin{align}\n" + rows.map((r, i) =>
+      i < rows.length - 1 && !/\\(tag|label|notag|nonumber)\b/.test(r) ? r + " \\notag" : r).join(" \\\\\n") + "\n\\end{align}");
+    rows = [];
+  };
+  for (let t of texs) {
+    t = t.trim();
+    if (!t) continue;
+    if (OTHER_ENV.test(t) && !WRAP.test(t)) {
+      flush();
+      out.push(/^\\begin\{(?!split)/.test(t) ? t : "\\begin{equation}\n" + t + "\n\\end{equation}");
+    } else rows.push(...(WRAP.test(t) ? rowsOf(t) : rowsOf(t).map(alignRow)));   // align/aligned: "&" as typed
+  }
+  flush();
+  return out.join("\n");
+}
+
+const raw = (t, c) => ({ t, c: ["latex", c] });
+const gap = (x) => x.t === "Space" || x.t === "SoftBreak" || x.t === "LineBreak";
+const BOX_TITLE = { he: { solution: "פתרון", reminder: "תזכורת", note: "הערה", tip: "טיפ", example: "דוגמה", warning: "אזהרה" } };
+
+function each(node, f) {  // every object in pandoc's JSON
+  if (Array.isArray(node)) node.forEach((n) => each(n, f));
+  else if (node && typeof node === "object") { f(node); each(node.c, f); }
+}
+function imageSources(ast) {
+  const out = new Set();
+  each(ast.blocks, (n) => { if (n.t === "Image") out.add(n.c[2][0]); });
+  return [...out];
+}
+
+// Inlines: each run of display math (gaps between and around dropped) → one RawInline; "א." opening a line → bold.
+function inlines(xs) {
+  const out = [];
+  let run = null, lineStart = true;
+  for (const x of xs) {
+    if (x.t === "Math" && x.c[0].t === "DisplayMath") {
+      if (!run) { while (out.length && gap(out[out.length - 1])) out.pop(); out.push((run = [])); }
+      run.push(x.c[1]);
+      lineStart = true;
+    } else if (run && gap(x)) continue;
+    else {
+      run = null;
+      out.push(lineStart && x.t === "Str" && /^[א-ת]\.$/.test(x.c) ? { t: "Strong", c: [x] } : x);
+      lineStart = x.t === "LineBreak";
+    }
+  }
+  // A display that opens a paragraph gets an empty line above it from LaTeX; pull it back up.
+  return out.map((x, i) => (Array.isArray(x) ? raw("RawInline", (i ? "" : "\\vspace{-\\baselineskip}\n") + displayTex(x)) : x));
+}
+
+// "> [!kind] title" → \begin{chalkbox}[kind]{title}; [!solution] is dropped when solutions are off.
+function callout(b, o) {
+  const first = b.c[0];
+  const m = first && /^(Para|Plain)$/.test(first.t) && first.c[0] && first.c[0].t === "Str" && /^\[!([\w-]+)\][+-]?$/.exec(first.c[0].c);
+  if (!m) { b.c = blocks(b.c, o); return [b]; }
+  const kind = m[1].toLowerCase();
+  if (kind === "solution" && !o.solutions) return [];
+  const rest = first.c.slice(1), br = rest.findIndex((x) => x.t === "LineBreak" || x.t === "SoftBreak");
+  let title = br < 0 ? rest : rest.slice(0, br);
+  while (title.length && gap(title[0])) title.shift();
+  if (!title.length) {
+    const t = (o.hebrew && BOX_TITLE.he[kind]) || kind[0].toUpperCase() + kind.slice(1);
+    title = [{ t: "Str", c: t }];
+  }
+  const body = br < 0 ? b.c.slice(1) : [{ t: first.t, c: rest.slice(br + 1) }, ...b.c.slice(1)];
+  return [{ t: "Plain", c: [raw("RawInline", "\\begin{chalkbox}[" + (/^(solution|reminder)$/.test(kind) ? kind : "chalk") + "]{"), ...inlines(title), raw("RawInline", "}")] },
+    ...blocks(body, o), raw("RawBlock", "\\end{chalkbox}")];
+}
+
+function blocks(bs, o) {
+  return bs.flatMap((b) => {
+    if (b.t === "Para" || b.t === "Plain") b.c = inlines(b.c);
+    else if (b.t === "Header") b.c[2] = inlines(b.c[2]);
+    else if (b.t === "BlockQuote") return callout(b, o);
+    else if (b.t === "BulletList") b.c = b.c.map((item) => blocks(item, o));
+    else if (b.t === "OrderedList") b.c[1] = b.c[1].map((item) => blocks(item, o));
+    else if (b.t === "Div") b.c[1] = blocks(b.c[1], o);
+    return [b];
+  });
+}
+
+// o: {fm, text (the note, for the default preset), name, solutions, images: Map(src → file name in the export folder, or null)}. Mutates and returns ast.
+function shapeAst(ast, o) {
+  const fm = o.fm || {}, preset = presetOf(fm, o.text || "");
+  const hebrew = hebrewOf(fm, preset);
+  o = { ...o, hebrew };
+  each(ast.blocks, (n) => {
+    if (n.t !== "Image" || !o.images.has(n.c[2][0])) return;
+    const f = o.images.get(n.c[2][0]);
+    if (f) n.c[2][0] = f;
+    else Object.assign(n, { t: "Code", c: [["", [], []], "[missing: " + decodeURIComponent(n.c[2][0]) + "]"] });
+  });
+  let bs = blocks(ast.blocks, o);
+  if (preset === "recitation") {                    // each ---- starts the next question
+    const segs = [[]];
+    for (const b of bs) b.t === "HorizontalRule" ? segs.push([]) : segs[segs.length - 1].push(b);
+    bs = segs.filter((s) => s.length).flatMap((s) => [raw("RawBlock", "\\question"), ...s]);
+  }
+  ast.blocks = bs;
+  const str = (v) => ({ t: "MetaString", c: String(v) });
+  const meta = {};
+  for (const [k, v] of Object.entries(fm)) if (v !== null && v !== "" && typeof v !== "object") meta[k] = typeof v === "boolean" ? { t: "MetaBool", c: v } : str(v);
+  const title = fm.title || (preset === "recitation" && fm.recitation != null && fm.recitation !== ""
+    ? (hebrew ? "פתרון תרגול " : "Recitation ") + fm.recitation : o.name);
+  Object.assign(meta, { title: str(title), hebrew: { t: "MetaBool", c: hebrew }, questions: { t: "MetaBool", c: preset !== "notes" } });
+  ast.meta = meta;
+  return ast;
+}
+
+const READ = "markdown+hard_line_breaks+lists_without_preceding_blankline-blank_before_header-blank_before_blockquote" +
+  "-yaml_metadata_block-implicit_figures-raw_tex-auto_identifiers-multiline_tables-simple_tables-grid_tables";  // Obsidian has pipe tables only
+// Homebrew's pandoc and MacTeX: Obsidian started from the Dock doesn't have them on PATH.
+const TOOLS = "/opt/homebrew/bin:/usr/local/bin:/Library/TeX/texbin:";
+
+// Writes the PDF to out → {missing: image links not found, warnings: pandoc's stderr}.
+// resolve(src) → Promise of {path} | {data: Buffer, ext, width (CSS px)} | null. dir: an empty scratch folder.
+async function exportPdf({ text, fm, name, out, solutions, resolve, dir }) {
+  const fs = require("fs"), path = require("path"), { execFile } = require("child_process");
+  const run = (args) => new Promise((ok, fail) => execFile("pandoc", args,
+    { cwd: dir, env: { ...process.env, PATH: TOOLS + (process.env.PATH || "") }, maxBuffer: 64 << 20 },
+    (err, _o, e) => (err ? fail(new Error((e || err.message).trim())) : ok(e.trim()))));
+  fs.writeFileSync(path.join(dir, "note.md"), exportText(text));
+  fs.writeFileSync(path.join(dir, "chalk.latex"), TEMPLATE);
+  await run(["note.md", "-f", READ, "-t", "json", "-o", "note.json"]);
+  const ast = JSON.parse(fs.readFileSync(path.join(dir, "note.json"), "utf8"));
+  const images = new Map(), widths = new Map();
+  for (const src of imageSources(ast)) {
+    if (/^https?:/.test(src)) continue;                // pandoc fetches these itself
+    const r = await resolve(decodeURIComponent(src)).catch(() => null);
+    if (!r) { images.set(src, null); continue; }
+    const f = "img" + images.size + "." + (r.ext || path.extname(r.path).slice(1).toLowerCase());
+    r.data ? fs.writeFileSync(path.join(dir, f), r.data) : fs.copyFileSync(r.path, path.join(dir, f));
+    images.set(src, f);
+    if (r.width) widths.set(f, r.width);
+  }
+  shapeAst(ast, { fm, text, name, solutions, images });
+  each(ast.blocks, (n) => {                           // drawings print at the size Obsidian shows them
+    if (n.t === "Image" && widths.has(n.c[2][0]) && !n.c[0][2].some(([k]) => k === "width")) n.c[0][2].push(["width", widths.get(n.c[2][0]) + "px"]);
+  });
+  fs.writeFileSync(path.join(dir, "note.json"), JSON.stringify(ast));
+  const warnings = await run(["note.json", "-f", "json", "-o", out, "--pdf-engine=lualatex", "--template=chalk.latex"]);
+  return { missing: [...images].filter(([, f]) => !f).map(([s]) => decodeURIComponent(s)), warnings };
+}
+
+// LaTeX template (pandoc syntax). Hebrew: David CLM text, Nachlieli CLM headings (TeX Live's culmus). mdframed, not
+// tcolorbox (its frame shifts in RTL); lualatex, not xelatex (xelatex mirrors \tag as ")1(").
+const TEMPLATE = String.raw`\documentclass[11pt,a4paper]{article}
+\usepackage{amsmath,amssymb,cancel}
+$if(hebrew)$
+\usepackage[bidi=basic,layout=sectioning.counters.lists.tabular,english,hebrew]{babel}
+$else$
+\usepackage[bidi=basic,hebrew,english]{babel}
+\babelprovide[onchar=ids fonts]{hebrew}
+$endif$
+\babelfont{rm}{Latin Modern Roman}
+\babelfont{sf}{Latin Modern Sans}
+\babelfont[hebrew]{rm}{David CLM}
+\babelfont[hebrew]{sf}{Nachlieli CLM}
+\usepackage[margin=2.5cm]{geometry}
+\setlength{\parindent}{0pt}
+\setlength{\parskip}{4pt plus 2pt}
+$common.latex()$
+\usepackage{xcolor,mdframed,titlesec,fancyhdr}
+$if(questions)$
+\newcommand\hebletter[1]{\ifcase#1\or א\or ב\or ג\or ד\or ה\or ו\or ז\or ח\or ט\or י\fi}
+$if(hebrew)$
+\titleformat{\section}{\Large\bfseries\sffamily}{שאלה \thesection:}{0.5em}{}
+\titleformat{\subsection}{\large\bfseries}{\hebletter{\value{subsection}}.}{0.5em}{}
+$else$
+\titleformat{\section}{\Large\bfseries\sffamily}{Question \thesection.}{0.5em}{}
+\titleformat{\subsection}{\large\bfseries}{(\alph{subsection})}{0.5em}{}
+$endif$
+$endif$
+\newcommand\question{\section{}}
+\mdfdefinestyle{chalk}{linecolor=black!40,backgroundcolor=black!3,linewidth=0.6pt,innertopmargin=4pt,frametitlefont=\bfseries\sffamily}
+\mdfdefinestyle{solution}{style=chalk,linecolor=blue!50!black,backgroundcolor=blue!3}
+\mdfdefinestyle{reminder}{style=chalk,linecolor=orange!70!black,backgroundcolor=orange!4}
+\newenvironment{chalkbox}[2][chalk]{\begin{mdframed}[style=#1,frametitle={#2}]}{\end{mdframed}}
+\pagestyle{fancy}\fancyhf{}\renewcommand{\headrulewidth}{0pt}
+\fancyhead[R]{\small\sffamily $if(hebrew)$$course$$else$$title$$endif$}\fancyhead[L]{\small\sffamily $if(hebrew)$$title$$else$$course$$endif$}
+\fancyfoot[C]{\thepage}
+$after-header-includes.latex()$
+$hypersetup.latex()$
+\begin{document}
+\begin{center}
+{\LARGE\bfseries\sffamily $title$\par}
+$if(course)$\vspace{4pt}{\large $course$\par}$endif$
+$if(author)$\vspace{2pt}{\small $author$\par}$endif$
+$if(date)$\vspace{2pt}{\small $date$\par}$endif$
+\end{center}
+\vspace{1em}
+$body$
+\end{document}
+`;
+
+// Editor labels, so the note reads like the PDF: [{line, text}] — "שאלה N:" where a question starts, "א." on ##.
+// Only for notes that name their preset: Roy's older Hebrew notes stay unlabelled.
+function questionLabels(md) {
+  const fmText = (/^---\n([\s\S]*?)\n---/.exec(md) || [])[1] || "";
+  const get = (k) => ((new RegExp("^" + k + ":[ \\t]*[\"']?([^\"'\\n]*)", "m").exec(fmText) || [])[1] || "").trim();
+  const fm = { chalk: get("chalk"), lang: get("lang") };
+  if (!PRESETS[fm.chalk] || fm.chalk === "notes") return [];
+  const hebrew = hebrewOf(fm, fm.chalk), lines = md.split("\n"), out = [];
+  const q = (k) => (hebrew ? "שאלה " + k + ":" : "Question " + k + ".");
+  let n = 0, part = 0, open = fm.chalk === "recitation", math = false, code = false;
+  for (let i = fmText.split("\n").length + 2; i < lines.length; i++) {      // after the front matter
+    const l = lines[i];
+    if (/^\s*(```|~~~)/.test(l)) code = !code;
+    const wasMath = math;
+    if (!code && (l.match(/(?<!\\)\$\$/g) || []).length % 2) math = !math;
+    if (code || wasMath) continue;
+    if (fm.chalk === "recitation") {
+      if (SEPARATOR.test(l)) open = true;
+      else if (open && l.trim()) { out.push({ line: i, text: q(++n) }); open = false; }
+    } else if (/^# /.test(l)) { out.push({ line: i, text: q(++n) }); part = 0; }
+    else if (/^## /.test(l)) out.push({ line: i, text: hebrew ? "אבגדהוזחטי"[part++ % 10] + "." : "(" + "abcdefghij"[part++ % 10] + ")" });
+  }
+  return out;
+}
+
 // ---------- rendered math (MathJax 4 tags every output element with data-latex = its own LaTeX) ----------
 
 const SCRIPT = /^mjx-(msub|msup|msubsup|munder|mover|munderover)$/i;  // sub/superscripts and accents
@@ -257,6 +510,24 @@ const rtlMath = ViewPlugin.fromClass(class {
   },
 });
 
+const labelPlugin = ViewPlugin.fromClass(class {
+  constructor(view) { this.decorations = this.build(view); }
+  update(u) { if (u.docChanged) this.decorations = this.build(u.view); }
+  build(view) {
+    const b = new RangeSetBuilder(), doc = view.state.doc;
+    for (const { line, text } of questionLabels(doc.toString()))
+      b.add(doc.line(line + 1).from, doc.line(line + 1).from, Decoration.line({ attributes: { "data-chalk-label": text } }));
+    return b.finish();
+  }
+}, { decorations: (p) => p.decorations });
+
+class PresetModal extends SuggestModal {
+  constructor(app, pick) { super(app); this.pick = pick; this.setPlaceholder("Chalk preset for this note"); }
+  getSuggestions(q) { return Object.keys(PRESETS).filter((k) => k.includes(q.toLowerCase())); }
+  renderSuggestion(k, el) { el.createEl("div", { text: k }); el.createEl("small", { text: PRESETS[k].desc }); }
+  onChooseSuggestion(k) { this.pick(k); }
+}
+
 // ---------- Obsidian glue ----------
 
 class Chalk extends Plugin {
@@ -284,7 +555,69 @@ class Chalk extends Plugin {
       if (ed.error) return new Notice(ed.error);
       editor.replaceRange(ed.insert, editor.offsetToPos(ed.from), editor.offsetToPos(ed.to));
     } });
+    this.registerEditorExtension(labelPlugin);
+    this.addCommand({ id: "export-pdf", name: "Export PDF", checkCallback: (c) => this.exportCmd(c, true) });
+    this.addCommand({ id: "export-pdf-questions", name: "Export PDF without solutions", checkCallback: (c) => this.exportCmd(c, false) });
+    this.addCommand({ id: "set-preset", name: "Set note preset", editorCallback: (_e, view) => new PresetModal(this.app, (k) =>
+      this.app.fileManager.processFrontMatter(view.file, (fm) => {
+        fm.chalk = k;
+        for (const key of PRESETS[k].keys) if (!(key in fm)) fm[key] = key === "date" ? new Date().toLocaleDateString("he-IL") : null;
+      })).open() });
+    this.addCommand({ id: "new-question", name: "New question", editorCallback: (editor) => {
+      const line = editor.getCursor().line, text = editor.getLine(line);
+      const rule = (text.trim() ? "\n" : "") + "\n----\n";     // blank line first, or "text\n----" is a heading
+      editor.replaceRange(rule + "\n\nא. ", { line, ch: text.length });
+      editor.setCursor({ line: line + rule.split("\n").length - 1, ch: 0 });   // the line for the problem's screenshot
+    } });
     this.app.workspace.onLayoutReady(() => this.hebrewText());
+  }
+
+  exportCmd(checking, solutions) {
+    const view = this.app.workspace.getActiveViewOfType(MarkdownView);
+    if (!view || !view.file) return false;
+    if (!checking) this.exportNote(view, solutions);
+    return true;
+  }
+
+  // PDF next to the note ("name.pdf", or "name - questions.pdf" without solutions), then opened.
+  async exportNote(view, solutions) {
+    const fs = require("fs"), path = require("path"), os = require("os");
+    const file = view.file, name = file.basename + (solutions ? "" : " - questions");
+    const rel = normalizePath((file.parent ? file.parent.path : "") + "/" + name + ".pdf"), out = this.app.vault.adapter.getFullPath(rel);
+    const data = (await this.loadData()) || {}, mine = data.exported || [];   // PDFs Chalk wrote: the only ones it overwrites
+    if (!mine.includes(rel) && (await this.app.vault.adapter.exists(rel)))
+      return new Notice("Chalk: " + rel + " already exists and Chalk didn't write it. Rename it or the note.", 10000);
+    const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chalk-"));
+    const busy = new Notice("Chalk: exporting " + name + ".pdf…", 0);
+    try {
+      const { missing, warnings } = await exportPdf({ text: view.getViewData(), name: file.basename, out, solutions, dir,
+        fm: this.app.metadataCache.getFileCache(file)?.frontmatter || {}, resolve: (src) => this.embed(src, file) });
+      fs.rmSync(dir, { recursive: true, force: true });
+      if (!mine.includes(rel)) await this.saveData({ ...data, exported: [...mine, rel] });
+      if (warnings) console.warn("Chalk export:", warnings);
+      new Notice("Chalk: wrote " + name + ".pdf" + (missing.length ? "\nNot found: " + missing.join(", ") : ""), missing.length ? 10000 : 4000);
+      require("electron").shell.openPath(out);
+    } catch (e) {
+      console.error("Chalk export failed; its files are in", dir, e);
+      const msg = /ENOENT/.test(e.message) ? "pandoc not found (brew install pandoc)" : e.message.split("\n").slice(-4).join("\n");
+      new Notice("Chalk: export failed. " + msg, 15000);
+    } finally { busy.hide(); }
+  }
+
+  // An embed, resolved the way Obsidian does. Excalidraw drawings are rendered now (auto-export is off in Roy's vault).
+  async embed(src, from) {
+    const mc = this.app.metadataCache, link = src.split("#")[0];
+    const f = mc.getFirstLinkpathDest(link, from.path) || mc.getFirstLinkpathDest(link + ".md", from.path);
+    if (!f) return null;
+    if (f.extension !== "md") return { path: this.app.vault.adapter.getFullPath(f.path) };
+    const ea = window.ExcalidrawAutomate?.getAPI?.();
+    if (!ea) return null;
+    try {
+      if (!ea.isExcalidrawFile(f)) return null;
+      const png = await ea.createPNG(f.path, 2, { withBackground: true, withTheme: false, isMask: false }, undefined, "light");
+      const data = Buffer.from(await png.arrayBuffer());
+      return { data, ext: "png", width: Math.round(data.readUInt32BE(16) / 2) };   // PNG header width, at scale 2
+    } finally { ea.destroy?.(); }
   }
 
   // \text{מחיר} comes out letter-reversed unless MathJax sets text in the surrounding font as one run.
@@ -367,3 +700,8 @@ module.exports.alignRow = alignRow;
 module.exports.rowsOf = rowsOf;
 module.exports.enterEdit = enterEdit;
 module.exports.mergeEdit = mergeEdit;
+module.exports.exportText = exportText;
+module.exports.displayTex = displayTex;
+module.exports.shapeAst = shapeAst;
+module.exports.exportPdf = exportPdf;
+module.exports.questionLabels = questionLabels;

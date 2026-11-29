@@ -1,9 +1,9 @@
 {
 	"id": "chalk",
 	"name": "Chalk",
-	"version": "0.3.0",
+	"version": "0.4.0",
 	"minAppVersion": "1.4.0",
-	"description": "Write and teach math in Obsidian: Option+click a LaTeX term (raw or rendered) to insert it at the cursor; math stays left-to-right in Hebrew/RTL notes.",
+	"description": "Write and teach math in Obsidian: Option+click a LaTeX term to insert it, derivations without typing align, math left-to-right in Hebrew notes, and Export PDF (pandoc + LuaLaTeX) by note preset.",
 	"author": "Roy Kisluk",
 	"isDesktopOnly": true
 }

@@ -1,11 +1,8 @@
-// Parser check: node test.js  (stubs Obsidian's modules; tests the pure picker only)
-const Module = require("module");
-const load = Module._load;
-Module._load = (r, ...a) => (r === "obsidian" ? { Plugin: class {}, MarkdownView: class {}, Notice: class {} }
-  : r === "@codemirror/view" ? { EditorView: {}, Decoration: { mark: () => ({}) }, ViewPlugin: { fromClass: () => ({}) }, Direction: {}, keymap: { of: (x) => x } }
-  : r === "@codemirror/state" ? { RangeSetBuilder: class {}, Prec: { lowest: (x) => x, highest: (x) => x } } : load(r, ...a));
+// Parser check: node test.js  (stubs Obsidian's modules; tests the pure functions only)
+require("./dev/stub.js");
 const assert = require("assert");
-const { pickTerm, mathRanges, wholeEquation, renderedTerm, alignRow, rowsOf, enterEdit, mergeEdit } = require("./main.js");
+const { pickTerm, mathRanges, wholeEquation, renderedTerm, alignRow, rowsOf, enterEdit, mergeEdit,
+  exportText, displayTex, shapeAst, questionLabels } = require("./main.js");
 
 // click at the first occurrence of `at` (offset k inside it)
 const pick = (s, at, k = 0) => pickTerm(s, s.indexOf(at) + k);
@@ -118,5 +115,52 @@ assert.strictEqual(md.slice(0, m.from) + m.insert + md.slice(m.to),
   "intro\n$$\n\\begin{aligned}\na &= b \\\\\n&= c \\\\\nc &= d\n\\end{aligned}\n$$\nstep 2\n$$e = f$$");
 assert.ok(mergeEdit("$$a = b \\tag{1}$$\n$$= c$$", 2).error);
 assert.ok(mergeEdit("no math", 2).error);
+
+// Export: Obsidian markdown → what pandoc reads
+assert.strictEqual(exportText("---\nchalk: notes\n---\nA %%hidden%%\n![[a b.png|300]] ![[x (1).png]] [[Note|alias]] [[Other]]"),
+  "A \n![](a%20b.png){width=300px} ![](x%20%281%29.png) alias Other");
+assert.strictEqual(exportText("$$\nx\n$$\n---\nnext"), "$$\nx\n$$\n\n---\nnext");          // a rule, not a setext heading
+assert.strictEqual(exportText("$$\na\n\nb\n$$"), "$$\na\nb\n$$");                           // blank line inside $$
+
+// Export: a run of $$ blocks → one align, number on the last row only
+assert.strictEqual(displayTex(["a = b", "= c"]), "\\begin{align}\na &= b \\notag \\\\\n&= c\n\\end{align}");
+assert.strictEqual(displayTex(["\\begin{align}\n \\\\\n & \\pi = x = \\\\\n & 6\n\\end{align}"]),  // Roy's stray \; & as typed
+  "\\begin{align}\n& \\pi = x = \\notag \\\\\n& 6\n\\end{align}");
+assert.strictEqual(displayTex(["a = b \\label{e}", "c = d"]), "\\begin{align}\na &= b \\label{e} \\\\\nc &= d\n\\end{align}");
+assert.strictEqual(displayTex(["x = 1", "\\begin{gather} y \\end{gather}"]),
+  "\\begin{align}\nx &= 1\n\\end{align}\n\\begin{gather} y \\end{gather}");
+assert.strictEqual(displayTex(["\\begin{split} a &= b \\end{split}"]), "\\begin{equation}\n\\begin{split} a &= b \\end{split}\n\\end{equation}");
+
+// Export: the AST — questions at ----, part letters bold, solutions on/off, missing images
+const S = (c) => ({ t: "Str", c }), M = (c) => ({ t: "Math", c: [{ t: "DisplayMath" }, c] }), BR = { t: "LineBreak" };
+const note = () => ({ meta: {}, blocks: [
+  { t: "Para", c: [S("א."), BR, M("x = 1"), BR, M("= 2"), BR, S("text")] },
+  { t: "HorizontalRule" }, { t: "HorizontalRule" },
+  { t: "BlockQuote", c: [{ t: "Para", c: [S("[!solution]"), { t: "Space" }, S("Full"), BR, S("body")] }] },
+  { t: "Para", c: [{ t: "Image", c: [["", [], []], [], ["gone.png", ""]] }] }] });
+const fm = { chalk: "recitation", recitation: 4, course: "Micro" };
+let a = shapeAst(note(), { fm, name: "T4", solutions: true, images: new Map([["gone.png", null]]) });
+assert.deepStrictEqual(a.blocks.map((b) => b.t === "RawBlock" ? b.c[1] : b.t),
+  ["\\question", "Para", "\\question", "Plain", "Para", "\\end{chalkbox}", "Para"]);   // two rules in a row: one question
+assert.deepStrictEqual(a.blocks[1].c.map((x) => x.t), ["Strong", "RawInline", "Str"]);
+assert.strictEqual(a.blocks[1].c[1].c[1], "\\begin{align}\nx &= 1 \\notag \\\\\n&= 2\n\\end{align}");
+assert.strictEqual(a.blocks[3].c[0].c[1], "\\begin{chalkbox}[solution]{");
+assert.deepStrictEqual(a.blocks[3].c[1], S("Full"));
+assert.strictEqual(a.blocks[6].c[0].t, "Code");                                         // missing image → placeholder
+assert.strictEqual(a.meta.title.c, "פתרון תרגול 4");
+assert.strictEqual(a.meta.hebrew.c, true);
+a = shapeAst(note(), { fm, name: "T4", solutions: false, images: new Map() });
+assert.ok(!a.blocks.some((b) => b.t === "Plain"));                                       // solution dropped
+a = shapeAst(note(), { fm: {}, text: "English only", name: "N", solutions: true, images: new Map() });
+assert.deepStrictEqual([a.meta.title.c, a.meta.hebrew.c, a.meta.questions.c], ["N", false, false]);  // no preset → notes
+assert.ok(a.blocks.some((b) => b.t === "HorizontalRule"));
+
+// Editor labels
+const lab = (md) => questionLabels(md).map((l) => l.line + " " + l.text);
+assert.deepStrictEqual(lab("---\nchalk: recitation\n---\n\nimg\n$$\n----\n$$\ntext\n\n----\n\n----\nnext\n```\n----\n```"),
+  ["4 שאלה 1:", "13 שאלה 2:"]);                       // ---- inside $$ or code doesn't count; empty questions don't
+assert.deepStrictEqual(lab("---\nchalk: problem-set\nlang: en\n---\n# A\n## x\n## y\n# B\n## z"),
+  ["4 Question 1.", "5 (a)", "6 (b)", "7 Question 2.", "8 (a)"]);
+assert.deepStrictEqual(lab("no front matter\n----\nx"), []);   // only notes that name their preset
 
 console.log("all passed");
