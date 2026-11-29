@@ -178,12 +178,22 @@ function rowsOf(tex) {
 const head = "$$\n\\begin{aligned}\n", tail = "\n\\end{aligned}\n$$";
 const derivation = (rows) => head + rows.map(alignRow).join(" \\\\\n") + tail;
 
+// A $$ block inside a callout: q = the "> " before it on its line (or ""). unquote takes it off every line of the
+// block's text, requote puts it back on every line Chalk writes.
+function quoteOf(doc, start) {
+  const ls = doc.lastIndexOf("\n", start - 1) + 1;
+  return (/^[ \t]*(?:>[ \t]?)+/.exec(doc.slice(ls, start)) || [""])[0];
+}
+const unquote = (s, q) => (q ? s.replace(/\n[ \t]*(?:>[ \t]?)*/g, "\n") : s);
+const requote = (s, q) => (q ? s.replace(/\n/g, "\n" + q) : s);
+
 // Enter inside a $$ block, at the end of its last row → {from, to, insert, cursor}, or null for a plain Enter.
 // Wraps the block in aligned the first time; Enter on an empty last row ends the derivation below the block.
 function enterEdit(doc, pos) {
   const r = mathRanges(doc).find((m) => m.display && pos >= m.from && pos <= m.to);
   if (!r) return null;
-  const tex = doc.slice(r.from, r.to), k = pos - r.from, rest = tex.slice(k);
+  const q = quoteOf(doc, r.start), raw = doc.slice(r.from, r.to);
+  const tex = unquote(raw, q), k = unquote(raw.slice(0, pos - r.from), q).length, rest = tex.slice(k);
   const line = tex.slice(tex.lastIndexOf("\n", k - 1) + 1, k).trim();
   const wrapped = /^\\begin\{aligned\}/.test(tex.trim()) && WRAP.test(tex.trim());
   if (wrapped ? !/^\s*\\end\{aligned\}\s*$/.test(rest) : /\S/.test(rest) || OTHER_ENV.test(tex)) return null;
@@ -191,11 +201,11 @@ function enterEdit(doc, pos) {
   if (!rows.length) return null;
   if (line === "" || line === "&") {
     if (!wrapped) return null;
-    const text = derivation(rows);
-    return { from: r.start, to: r.end, insert: text + "\n", cursor: r.start + text.length + 1 };
+    const text = requote(derivation(rows) + "\n", q);
+    return { from: r.start, to: r.end, insert: text, cursor: r.start + text.length };
   }
-  const before = head + rows.map(alignRow).join(" \\\\\n") + " \\\\\n&";
-  return { from: r.start, to: r.end, insert: before + tail, cursor: r.start + before.length };
+  const before = requote(head + rows.map(alignRow).join(" \\\\\n") + " \\\\\n&", q);
+  return { from: r.start, to: r.end, insert: before + requote(tail, q), cursor: r.start + before.length };
 }
 
 // The cursor left a $$ block (old → pos) whose aligned ends in Chalk's empty "&" row (Enter was never pressed on
@@ -203,8 +213,8 @@ function enterEdit(doc, pos) {
 function leaveEdit(doc, old, pos) {
   const r = mathRanges(doc).find((m) => m.display && old >= m.start && old <= m.end);
   if (!r || (pos >= r.start && pos <= r.end)) return null;
-  const tex = doc.slice(r.from, r.to), m = /[ \t]*\\\\[ \t]*\n[ \t]*&[ \t]*(?=\n[ \t]*\\end\{aligned\}\s*$)/.exec(tex);
-  return m && /^\s*\\begin\{aligned\}/.test(tex) ? { from: r.from + m.index, to: r.from + m.index + m[0].length, insert: "" } : null;
+  const tex = doc.slice(r.from, r.to), m = /[ \t]*\\\\[ \t]*\n[ \t>]*&[ \t]*(?=\n[ \t>]*\\end\{aligned\}[\s>]*$)/.exec(tex);
+  return m && /^[\s>]*\\begin\{aligned\}/.test(tex) ? { from: r.from + m.index, to: r.from + m.index + m[0].length, insert: "" } : null;
 }
 
 // The run of $$ blocks around pos (only blank lines between them) → one aligned block. {from, to, insert} or {error}.
@@ -213,12 +223,13 @@ function mergeEdit(doc, pos) {
   const i = ds.findIndex((m) => pos >= m.start && pos <= m.end);
   if (i < 0) return { error: "Put the cursor in a $$ block." };
   let a = i, b = i;
-  while (a > 0 && !/\S/.test(doc.slice(ds[a - 1].end, ds[a].start))) a--;
-  while (b < ds.length - 1 && !/\S/.test(doc.slice(ds[b].end, ds[b + 1].start))) b++;
-  const texs = ds.slice(a, b + 1).map((m) => doc.slice(m.from, m.to).trim());
+  const q = quoteOf(doc, ds[i].start), blank = (x, y) => !/\S/.test(unquote(doc.slice(x, y), q));
+  while (a > 0 && blank(ds[a - 1].end, ds[a].start)) a--;
+  while (b < ds.length - 1 && blank(ds[b].end, ds[b + 1].start)) b++;
+  const texs = ds.slice(a, b + 1).map((m) => unquote(doc.slice(m.from, m.to), q).trim());
   if (texs.some((t) => /\\(tag|label)\b/.test(t))) return { error: "A block has \\tag or \\label, which aligned can't hold." };
   if (texs.some((t) => OTHER_ENV.test(t) && !WRAP.test(t))) return { error: "A block uses another environment (gather, equation…)." };
-  return { from: ds[a].start, to: ds[b].end, insert: derivation(texs.flatMap(rowsOf)) };
+  return { from: ds[a].start, to: ds[b].end, insert: requote(derivation(texs.flatMap(rowsOf)), q) };
 }
 
 // A new note's name: today as DD-MM-YY (Roy's notes are named so), then _2, _3… while taken(name) says it exists.

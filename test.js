@@ -118,6 +118,21 @@ assert.strictEqual(leaveEdit(d2, 2, d2.length), null);                          
 assert.strictEqual(leaveEdit(d3, d3.indexOf("= c"), d3.length), null);                       // nothing empty to drop
 assert.strictEqual(leaveEdit("$$\n\\begin{aligned}\n&\n\\end{aligned}\n$$\n", 20, 40), null);  // only row: left alone
 
+// Inside a callout every line keeps its "> "
+let [q0, k0] = at("> [!solution] x\n> $$y = a + b|$$\n> next");
+let [q1, k1] = apply(q0, enterEdit(q0, k0));
+assert.strictEqual(q1, "> [!solution] x\n> $$\n> \\begin{aligned}\n> y &= a + b \\\\\n> &\n> \\end{aligned}\n> $$\n> next");
+assert.strictEqual(q1.slice(k1 - 3, k1), "> &");
+q1 = q1.slice(0, k1) + "= c" + q1.slice(k1); k1 += 3;
+let [q2, k2] = apply(q1, enterEdit(q1, k1));
+assert.strictEqual(q2, "> [!solution] x\n> $$\n> \\begin{aligned}\n> y &= a + b \\\\\n> &= c \\\\\n> &\n> \\end{aligned}\n> $$\n> next");
+assert.strictEqual(lv(q2, k2, q2.length), "> [!solution] x\n> $$\n> \\begin{aligned}\n> y &= a + b \\\\\n> &= c\n> \\end{aligned}\n> $$\n> next");
+let [q3, k3] = apply(q2, enterEdit(q2, k2));                                                // Enter on the empty row
+assert.strictEqual(q3, "> [!solution] x\n> $$\n> \\begin{aligned}\n> y &= a + b \\\\\n> &= c\n> \\end{aligned}\n> $$\n> \n> next");
+assert.strictEqual(q3.slice(k3), "\n> next");                                                // still inside the box
+const qm = "> $$a = b$$\n>\n> $$= c$$", qe = mergeEdit(qm, 3);
+assert.strictEqual(qm.slice(0, qe.from) + qe.insert + qm.slice(qe.to), "> $$\n> \\begin{aligned}\n> a &= b \\\\\n> &= c\n> \\end{aligned}\n> $$");
+
 // Merge: the run around the cursor, stopping at text
 const md = "intro\n$$a = b$$\n\n$$= c$$\n$$\n\\begin{align}\n\\\\\nc &= d\n\\end{align}\n$$\nstep 2\n$$e = f$$";
 const m = mergeEdit(md, md.indexOf("= c"));

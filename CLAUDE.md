@@ -288,4 +288,10 @@ Suite's), so key handling can be tested without real typing.
   named `05-11-26`, `05-11-26-2` (his old suffix is `-2`; he asked for `_2`). Hook: `vault.on("create")`, registered
   in `onLayoutReady` (before that, create fires for every file at load), basename `Untitled( N)?`, then
   `fileManager.renameFile`. Checked with Obsidian's New note twice → `29-11-26`, `29-11-26_2`; both deleted after.
+- 2026-11-29 — **Derivations inside callouts were broken** (found while answering Roy's "do I type > [!solution] each
+  time?"): Enter in a `> $$…$$` rewrote the block without the `> ` on its new lines, so it fell out of the box. Fix:
+  `quoteOf` (the prefix before the block on its line), `unquote` before `rowsOf`/cursor math, `requote` on every line
+  written; same in `leaveEdit` (regex tolerates `>`; the text before the closing `$$` ends in "> ") and `mergeEdit`
+  (blank-line test on unquoted gaps). Checked in Obsidian: Enter, "= c", Enter, Enter → every line keeps "> ", cursor
+  stays in the box, 0 merror. Obsidian itself continues "> " when Enter is pressed on a text line in a callout.
 
