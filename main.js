@@ -533,6 +533,7 @@ function putSnippet(list, s, was = s.trigger) {
 // Why Latex Suite would reject s, or null. One bad snippet makes it drop the whole folder (back to its settings).
 function snippetError(s) {
   if (!s.trigger) return "The trigger is empty.";
+  if (s.trigger.length < 2 && /A/.test(s.options)) return "Type the rest of the trigger: a one-character auto trigger fires on every " + s.trigger + " (\\; too).";
   if (!s.replacement) return "The replacement is empty.";
   if (/r/.test(s.options)) try { new RegExp(s.trigger + "$"); } catch (e) { return "Regex trigger: " + e.message; }
   return null;

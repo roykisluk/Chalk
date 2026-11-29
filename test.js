@@ -188,6 +188,8 @@ assert.ok(!("description" in putSnippet([], { trigger: "a", replacement: "b", op
 assert.deepStrictEqual(T(putSnippet(sn, { trigger: ";lT", replacement: "new", options: "mA" })), [";lT=new", "fr=" + sn[1].replacement]);  // same trigger: replaced in place
 assert.deepStrictEqual(T(putSnippet(sn, { trigger: "fr", replacement: "renamed", options: "mA" }, ";lT")), ["fr=renamed"]);  // edit onto another's trigger
 assert.strictEqual(snippetError({ trigger: "", replacement: "x", options: "mA" }), "The trigger is empty.");
+assert.match(snippetError({ trigger: ";", replacement: "x", options: "mA" }), /rest of the trigger/);   // the prefilled ";" alone
+assert.strictEqual(snippetError({ trigger: ";a", replacement: "x", options: "mA" }), null);
 assert.match(snippetError({ trigger: "(a", replacement: "x", options: "rmA" }), /^Regex trigger/);
 assert.strictEqual(snippetError({ trigger: "(a)", replacement: "x", options: "rmA" }), null);
 
