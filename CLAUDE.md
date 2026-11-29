@@ -25,8 +25,10 @@ Math-o-mir-style term picking for Roy's Obsidian vault (iCloud, `iCloud~md~obsid
   `Transfer/Chalk/CHALK-HANDOFF.md`. When a step works, its checks pass and it's pushed, update that file's status block,
   then start the next step in a fresh Claude session yourself, without asking: from inside herdr, `herdr pane split
   --current --direction down --cwd <this folder> --no-focus`, then `herdr agent start chalk-vX --kind claude --pane <id>`
-  and `herdr agent prompt chalk-vX "Read <handoff> and continue with vX."`. Only questions that change *what* gets built
-  go to Roy.
+  (it may report `agent_not_ready` while Claude's banner loads; read the pane, it's usually at its prompt), then
+  `herdr agent prompt chalk-vX "/effort high"` (Roy wants these sessions on **high**; the `claude()` wrapper starts at
+  medium), then `herdr agent prompt chalk-vX "Read <handoff> and continue with vX."`. `--timeout` needs `--wait`.
+  Only questions that change *what* gets built go to Roy.
 
 ## Term rule (pickTerm)
 Smallest term under the click. Sub/superscripts, primes and decorator args (`\underline{}`, `\hat{}`,
