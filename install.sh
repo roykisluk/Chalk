@@ -5,5 +5,5 @@ cd "$(dirname "$0")"
 node test.js
 D="$HOME/Library/Mobile Documents/iCloud~md~obsidian/Documents/.obsidian/plugins/math-pick"
 mkdir -p "$D"
-cp main.js manifest.json "$D/"
+cp main.js manifest.json styles.css "$D/"
 echo "installed to $D"

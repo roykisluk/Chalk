@@ -1,9 +1,11 @@
 // Math Pick — Math-o-mir-style "click a term to copy it into the current equation".
 // Option+click a term in raw LaTeX  → that term is inserted at the cursor.
 // Option+drag over raw text         → the dragged span is inserted.
-// Option+click a rendered equation  → the whole equation is inserted.
-const { Plugin, MarkdownView } = require("obsidian");
-const { EditorView } = require("@codemirror/view");
+// Option+click a rendered equation  → the term under the click (whole equation on an operator or blank).
+// Also: math stays left-to-right inside Hebrew (RTL) lines, both in the source and when rendered.
+const { Plugin, MarkdownView, loadMathJax } = require("obsidian");
+const { EditorView, Decoration, ViewPlugin, Direction } = require("@codemirror/view");
+const { RangeSetBuilder, Prec } = require("@codemirror/state");
 
 // ---------- pure LaTeX term picker (tested in test.js) ----------
 
@@ -100,7 +102,7 @@ function pickTerm(s, pos, from = 0, to = s.length) {
 
 // Math ranges in a markdown doc: [{from, to}] of the LaTeX between the delimiters.
 function mathRanges(doc) {
-  const out = [], re = /\$\$([\s\S]*?)\$\$|\$([^$\n]+?)\$/g;
+  const out = [], re = /(?<!\\)\$\$([\s\S]*?)(?<!\\)\$\$|(?<!\\)\$((?:\\.|[^$\\\n])+?)\$/g; // \$ is a literal dollar
   for (let m; (m = re.exec(doc));) {
     const d = m[1] !== undefined ? 2 : 1;
     out.push({ start: m.index, end: m.index + m[0].length, from: m.index + d, to: m.index + m[0].length - d });
@@ -114,6 +116,47 @@ function wholeEquation(tex) {
   return tex;
 }
 
+// ---------- rendered math (MathJax 4 tags every output element with data-latex = its own LaTeX) ----------
+
+const SCRIPT = /^mjx-(msub|msup|msubsup|munder|mover|munderover)$/i;  // sub/superscripts and accents
+const WHOLE = /^mjx-(math|mtable|mtr|mlabeledtr|mtd)$/i;
+
+// LaTeX of the term under a click in rendered math, by the pickTerm rule: scripts and accents belong to
+// their base; a \left/\right fence gives its group. null → caller inserts the whole equation.
+function renderedTerm(el) {
+  let n = el && el.closest && el.closest("[data-latex]");
+  if (!n) return null;
+  for (let p = n; p && !WHOLE.test(p.tagName); p = p.parentElement)
+    if (SCRIPT.test(p.tagName) && p.hasAttribute("data-latex")) n = p;   // outermost script wins
+  if (/^mjx-mo$/i.test(n.tagName)) {
+    const g = n.parentElement;
+    if (!g || !/^\\left/.test(g.getAttribute("data-latex") || "")) return null;  // = + - … → whole equation
+    n = g;
+  }
+  if (WHOLE.test(n.tagName)) return null;
+  return wholeEquation(n.getAttribute("data-latex")) || null;
+}
+
+// ---------- editor: keep math left-to-right inside RTL lines ----------
+
+const ltrMath = Decoration.mark({ bidiIsolate: Direction.LTR, attributes: { style: "direction: ltr; unicode-bidi: isolate" } });
+function isolateMath(view) {  // shortcut: rescans the whole note on each edit; fine for notes, upgrade if huge notes lag
+  const b = new RangeSetBuilder();
+  for (const m of mathRanges(view.state.doc.toString())) b.add(m.start, m.end, ltrMath);
+  return b.finish();
+}
+const rtlMath = ViewPlugin.fromClass(class {
+  constructor(view) { this.decorations = isolateMath(view); }
+  update(u) { if (u.docChanged) this.decorations = isolateMath(u.view); }
+}, {
+  // Same wiring as CodeMirror's own bidiIsolates(): outer decorations wrap the syntax-highlight spans (else each
+  // token is isolated alone and nothing changes); the facet makes cursor motion treat the span as one LTR run.
+  provide: (p) => {
+    const d = (v) => v.plugin(p)?.decorations ?? Decoration.none;
+    return [EditorView.outerDecorations.of(d), Prec.lowest(EditorView.bidiIsolatedRanges.of(d))];
+  },
+});
+
 // ---------- Obsidian glue ----------
 
 class MathPick extends Plugin {
@@ -126,6 +169,17 @@ class MathPick extends Plugin {
     this.registerDomEvent(window, "click", (e) => {
       if (this.swallowClick) { this.swallowClick = false; this.stop(e); }
     }, opts);
+    this.registerEditorExtension(rtlMath);
+    this.app.workspace.onLayoutReady(() => this.hebrewText());
+  }
+
+  // \text{מחיר} comes out letter-reversed unless MathJax sets text in the surrounding font as one run.
+  async hebrewText() {
+    await loadMathJax();
+    const o = window.MathJax?.startup?.output?.options;
+    if (!o) return;
+    o.mtextInheritFont = true;
+    this.register(() => { o.mtextInheritFont = false; });  // MathJax's default
   }
 
   stop(e) { e.preventDefault(); e.stopImmediatePropagation(); }
@@ -147,13 +201,13 @@ class MathPick extends Plugin {
     const doc = view.state.doc.toString();
 
     const widget = e.target.closest(".math, .cm-embed-block");
-    if (widget) {                                       // rendered equation → whole equation
+    if (widget) {                                       // rendered equation → term under the click
       const p = view.posAtDOM(widget);
       const r = mathRanges(doc).find((m) => p >= m.start && p <= m.end);
       if (!r) return;
       this.stop(e); this.swallowClick = true;
       this.target = md.editor;
-      this.insert(wholeEquation(doc.slice(r.from, r.to)));
+      this.insert(renderedTerm(e.target) || wholeEquation(doc.slice(r.from, r.to)));
       return;
     }
 
@@ -194,3 +248,4 @@ module.exports = MathPick;
 module.exports.pickTerm = pickTerm;
 module.exports.mathRanges = mathRanges;
 module.exports.wholeEquation = wholeEquation;
+module.exports.renderedTerm = renderedTerm;

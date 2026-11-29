@@ -1,0 +1,6 @@
+/* MathJax lays math out as inline boxes; inside an RTL (Hebrew) line they flow right-to-left
+   and the equation comes out reversed (0 < a < 1 shows as 1 < a < 0). */
+mjx-container {
+	direction: ltr;
+	unicode-bidi: isolate;
+}

@@ -2,9 +2,10 @@
 const Module = require("module");
 const load = Module._load;
 Module._load = (r, ...a) => (r === "obsidian" ? { Plugin: class {}, MarkdownView: class {} }
-  : r === "@codemirror/view" ? { EditorView: {} } : load(r, ...a));
+  : r === "@codemirror/view" ? { EditorView: {}, Decoration: { mark: () => ({}) }, ViewPlugin: { fromClass: () => ({}) }, Direction: {} }
+  : r === "@codemirror/state" ? { RangeSetBuilder: class {}, Prec: { lowest: (x) => x } } : load(r, ...a));
 const assert = require("assert");
-const { pickTerm, mathRanges, wholeEquation } = require("./main.js");
+const { pickTerm, mathRanges, wholeEquation, renderedTerm } = require("./main.js");
 
 // click at the first occurrence of `at` (offset k inside it)
 const pick = (s, at, k = 0) => pickTerm(s, s.indexOf(at) + k);
@@ -44,5 +45,30 @@ assert.strictEqual(r.length, 3);
 assert.strictEqual(doc.slice(r[0].from, r[0].to), "a_1");
 assert.strictEqual(wholeEquation(doc.slice(r[1].from, r[1].to)), "");
 assert.strictEqual(wholeEquation(doc.slice(r[2].from, r[2].to)), String.raw`\rho V_{u}=b`);
+// \$ is a literal dollar, not a delimiter
+const esc = String.raw`costs \$5 and $x$, and $a \$ b$`;
+assert.deepStrictEqual(mathRanges(esc).map((m) => esc.slice(m.from, m.to)), ["x", String.raw`a \$ b`]);
+
+// rendered side: a fake MathJax 4 tree for  y^{1-\alpha} + \left(I - p_x\right)  (same tags and data-latex as real output)
+const el = (tag, latex, ...kids) => {
+  const n = { tagName: tag.toUpperCase(), parentElement: null, attrs: latex == null ? {} : { "data-latex": latex },
+    getAttribute: (k) => n.attrs[k] ?? null, hasAttribute: (k) => k in n.attrs,
+    closest: () => { for (let p = n; p; p = p.parentElement) if (p.hasAttribute("data-latex")) return p; return null; } };
+  for (const k of kids) k.parentElement = n;
+  return n;
+};
+const alpha = el("mjx-mi", String.raw`\alpha`), y = el("mjx-mi", "y"), plus = el("mjx-mo", "+");
+const x = el("mjx-mi", "x"), lf = el("mjx-mo", String.raw`\left(`), glyph = el("mjx-c", null);
+const ysup = el("mjx-msup", String.raw`y^{1-\alpha}`, y, el("mjx-TeXAtom", "{1-\\alpha}", el("mjx-mn", "1"), el("mjx-mo", "-"), alpha));
+const px = el("mjx-msub", "p_x", el("mjx-mi", "p"), x);
+const I = el("mjx-mi", "I", glyph);
+const grp = el("mjx-mrow", String.raw`\left(I - p_x\right)`, lf, I, el("mjx-mo", "-"), px, el("mjx-mo", String.raw`\right)`));
+el("mjx-math", String.raw`y^{1-\alpha} + \left(I - p_x\right)`, ysup, plus, grp);
+assert.strictEqual(renderedTerm(y), String.raw`y^{1-\alpha}`);        // base → with its script
+assert.strictEqual(renderedTerm(alpha), String.raw`y^{1-\alpha}`);    // inside the script → whole term
+assert.strictEqual(renderedTerm(x), "p_x");                            // subscript → its term
+assert.strictEqual(renderedTerm(glyph), "I");                          // char box inside mjx-mi
+assert.strictEqual(renderedTerm(lf), String.raw`\left(I - p_x\right)`);  // fence → group
+assert.strictEqual(renderedTerm(plus), null);                          // operator → caller uses whole equation
 
 console.log("all passed");

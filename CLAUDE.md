@@ -3,10 +3,13 @@
 Math-o-mir-style term picking for Roy's Obsidian vault (iCloud, `iCloud~md~obsidian/Documents`).
 - **Option+click** a term in raw LaTeX (Source mode, or the equation being edited) → inserted at the cursor.
 - **Option+drag** over raw text → the dragged span is inserted.
-- **Option+click a rendered equation** → the whole equation (outer `{…}` stripped) is inserted.
+- **Option+click a rendered equation** → the term under the click (`renderedTerm`); an operator or blank spot gives
+  the whole equation (outer `{…}` stripped).
+- **Hebrew/RTL notes:** math stays left-to-right — in the source (CM6 bidi isolates) and rendered (`styles.css` +
+  MathJax `mtextInheritFont`, so `\text{מחיר}` isn't letter-reversed).
 
 ## Rules
-- Source of truth is this folder. `./install.sh` runs `node test.js` then copies `main.js` + `manifest.json`
+- Source of truth is this folder. `./install.sh` runs `node test.js` then copies `main.js` + `manifest.json` + `styles.css`
   into the vault's `.obsidian/plugins/math-pick/`. Never edit the vault copy.
 - Plain JS, no build step. Obsidian's loader can't resolve relative `require`, so everything stays in `main.js`.
 - Don't edit the vault's `community-plugins.json` or plugin `data.json` while Obsidian is running —
@@ -20,6 +23,19 @@ Smallest term under the click. Sub/superscripts, primes and decorator args (`\un
 function-call args) are recursed into, so clicking a bracket gives the whole group and clicking inside gives the inner term.
 `(…)` after a symbol counts as its argument only if it holds no `+ - = < > ,` (heuristic, marked `ponytail:`).
 
+## Rendered rule (renderedTerm)
+MathJax 4 (Obsidian ≥1.15 ships 4.1.3) tags every output element with `data-latex` = its own LaTeX. From the clicked
+glyph take the nearest `[data-latex]`, climb to the outermost sub/superscript/accent ancestor (scripts belong to the
+term), a `\left`/`\right` fence gives its group, an operator or table/row gives null → whole equation.
+Known difference from pickTerm: `V_u(a)` rendered gives `V_u` (MathJax has no node for the call).
+
+## Testing in real Obsidian (Linux, no window)
+Throwaway profile + vault under `~/snap/obsidian/common/` (the snap can read it), copy the plugin in, then
+`xvfb-run -a obsidian --user-data-dir=<profile> --remote-debugging-port=9333 --ozone-platform=x11 --no-sandbox` and drive it
+with `node dev/cdp.mjs eval '…'` / `shot`. Profile needs `obsidian.json` listing the vault with `open: true`; vault
+`.obsidian/app.json` `{"rightToLeft": true}` for RTL. Settings opens as a second DevTools page — cdp.mjs picks `index.html`.
+Stop it by PID, never `pkill -f <pattern>` (matches your own shell).
+
 ## Lesson log
 - 2026-11-12 — Built. No existing plugin among the 10,269 in obsidian-releases does click-to-insert
   (searched descriptions for latex/mathjax + click/insert/copy/macro). Parser tested (node test.js + a sweep over
@@ -27,4 +43,24 @@ function-call args) are recursed into, so clicking a bracket gives the whole gro
 - 2026-11-12 — Design choice: clicking inside a function argument (`S_T(\underline{R_T})`) picks the argument,
   not the whole call; click the symbol or the `(` to get the whole call.
 - 2026-11-12 — Roy verified in Obsidian: Option+click rendered equation, Option+click raw term, Option+drag,
-  cursor stays put — all work. Repo: github.com/roykisluk/MathPick (private).
+  cursor stays put — all work. Repo: github.com/roykisluk/MathPick (public since; was private).
+- 2026-11-29 — v0.2 (Roy: "Option+click copies the whole block"). Cause: clicks on *rendered* math went to the
+  whole-equation branch by design, and Live Preview renders almost everything. Fix: `renderedTerm` via MathJax 4's
+  `data-latex`. Verified in real Obsidian 1.15.1 (Xvfb + DevTools): α→`x^\alpha`, p→`p_x`, `(`→`\left(…\right)`,
+  `=`→whole equation, `\text{מחיר}`→`\text{מחיר}_x`.
+- 2026-11-29 — Hebrew RTL, three separate bugs, all confirmed in Obsidian 1.15.1 with the plugin off, fixed with it on:
+  (1) rendered math reversed in RTL lines (`0<α<1` → `1<α<0`): Obsidian has no direction rule for `mjx-container` →
+  `styles.css`; (2) `\text{מחיר}` letter-reversed: MathJax places chars one by one → `mtextInheritFont = true` at runtime
+  (read per render; reset to `false` on unload — restoring the "old" value left it on after a double load);
+  (3) source scrambled (`$0 < \alpha < 1$` drawn as `1$ > \alpha > $0`): CM6 bidi isolates.
+  Dead ends: a plain mark decoration (even `Prec.highest`) ends up *inside* Obsidian's syntax-highlight spans, so each
+  token is isolated alone and nothing changes; the `bidiIsolatedRanges` facet alone draws nothing. What works is
+  CodeMirror's own `bidiIsolates()` wiring: `EditorView.outerDecorations` + `Prec.lowest(bidiIsolatedRanges)`.
+- 2026-11-29 — `mathRanges` skips escaped `\$`. Plugin styles stayed in the DOM after disable in the test (likely the
+  double load when trusting the vault); harmless, not chased.
+- 2026-11-29 — Regression run before commit, real Obsidian 1.15.1 + Latex Suite 1.14.5 (Roy's version) with conceal on,
+  clicks placed from `cm.coordsAtPos` (not element centres): raw Option+click on a Hebrew line, an English line and
+  inside `\begin{aligned}` rows, and Option+drag across `$0 < \alpha < 1$` on a Hebrew line — 7/7 exact. Live Preview
+  inside the rendered `aligned` table: `\lambda`, `p_x`, `\partial`, `=`→whole block — 4/4. Latex Suite's preview-popup
+  guard was not re-tested (code unchanged).
+
