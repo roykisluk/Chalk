@@ -2,7 +2,8 @@
 require("./dev/stub.js");
 const assert = require("assert");
 const { pickTerm, mathRanges, wholeEquation, renderedTerm, alignRow, rowsOf, enterEdit, mergeEdit,
-  exportText, displayTex, shapeAst, questionLabels, equationNumbers } = require("./main.js");
+  exportText, displayTex, shapeAst, questionLabels, equationNumbers,
+  readSnippets, snippetFile, putSnippet, snippetError } = require("./main.js");
 
 // click at the first occurrence of `at` (offset k inside it)
 const pick = (s, at, k = 0) => pickTerm(s, s.indexOf(at) + k);
@@ -172,5 +173,22 @@ assert.deepStrictEqual(eq("$$x \\tag{A}$$\n\n$$y \\notag$$\n\n$$\\begin{gather} 
   [false, ["$$\\begin{gather} a \\\\ b \\notag \\\\ c \\end{gather}$$ (1), (2)", "$$\\begin{aligned} p &= q \\\\ &= r \\end{aligned}$$ (3)"]]);
 assert.deepStrictEqual(eq("שלום\n> [!solution]\n> $$\n> a = b\n> $$\n> $$= c$$\n>\n> $$d$$\n%% $$hidden$$ %%"),
   [true, ["$$= c$$ (1)", "$$d$$ (2)"]]);                            // callout lines; ">" blank line; comments don't print
+
+// Snippets: Chalk's file round-trips, and Latex Suite (which runs it as a JS module) reads the same list
+const sn = [{ trigger: ";lT", replacement: String.raw`\lambda_{T}^{uv}(\theta)`, options: "mA" },
+  { trigger: "fr", replacement: "\\frac{$0}{$1} \\\\ \"q\"", options: "mA", description: "fraction" }];
+const file = snippetFile(sn);
+assert.deepStrictEqual(readSnippets(file), sn);
+assert.deepStrictEqual(new Function(file.replace(/^export default/, "return"))(), sn);
+assert.deepStrictEqual(readSnippets(snippetFile([])), []);
+assert.deepStrictEqual(readSnippets(""), []);
+const T = (l) => l.map((s) => s.trigger + "=" + s.replacement);
+assert.deepStrictEqual(T(putSnippet(sn, { trigger: ";x", replacement: "x", options: "mA", description: "" })), [";lT=" + sn[0].replacement, "fr=" + sn[1].replacement, ";x=x"]);
+assert.ok(!("description" in putSnippet([], { trigger: "a", replacement: "b", options: "", description: "" })[0]));
+assert.deepStrictEqual(T(putSnippet(sn, { trigger: ";lT", replacement: "new", options: "mA" })), [";lT=new", "fr=" + sn[1].replacement]);  // same trigger: replaced in place
+assert.deepStrictEqual(T(putSnippet(sn, { trigger: "fr", replacement: "renamed", options: "mA" }, ";lT")), ["fr=renamed"]);  // edit onto another's trigger
+assert.strictEqual(snippetError({ trigger: "", replacement: "x", options: "mA" }), "The trigger is empty.");
+assert.match(snippetError({ trigger: "(a", replacement: "x", options: "rmA" }), /^Regex trigger/);
+assert.strictEqual(snippetError({ trigger: "(a)", replacement: "x", options: "rmA" }), null);
 
 console.log("all passed");

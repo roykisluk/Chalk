@@ -27,6 +27,11 @@ Math-o-mir-style term picking for Roy's Obsidian vault (iCloud, `iCloud~md~obsid
 - **Equation numbers (v0.5):** in notes with a `chalk:` key, each rendered `$$` block that the PDF numbers shows "(N)"
   beside it (left in Hebrew notes, as in the PDF). `equationNumbers` reuses the export's `displayParts`, so editor and
   PDF can't drift: a run = one pandoc paragraph (blank line or text ends it), one number on its last block.
+- **Snippets (v0.5):** *Save selection as snippet* (trigger prefilled `;`, options `mA`) and *Snippets* (searchable
+  table: New / Edit / Delete). They live in `Snippets/chalk.js` (JSON behind `export default`), inside the folder Latex
+  Suite loads; the first use asks Roy, copies Latex Suite's settings snippets to `Snippets/latex-suite.js` and switches
+  Latex Suite to that folder through its own `saveSettings` (its settings copy stays). Chalk never writes Latex Suite's
+  `data.json` and only edits its own file; Latex Suite reloads the folder ~3 s after a change.
 
 ## Rules
 - Source of truth is this folder. `./install.sh` runs `node test.js` then copies `main.js` + `manifest.json` + `styles.css`
@@ -159,4 +164,17 @@ Suite's), so key handling can be tested without real typing.
   Note: blank-line-separated `$$` blocks are separate numbers (pandoc paragraphs), though *Merge* joins them.
   The without-solutions PDF numbers differently (solution boxes dropped); the editor shows the with-solutions numbers.
   `align*` blocks are numbered in the PDF (WRAP treats them as align) — left as is, flagged to Roy.
+- 2026-11-29 — v0.5 snippets. Roy's Latex Suite snippets were its defaults plus `ovl` — no `;` model snippets exist yet
+  (memory was wrong). Latex Suite only reads files when "Load snippets from file" is on, and then ignores its settings
+  string, hence the one-time copy + switch. **Latex Suite 1.14.5 bug (latest release):** `wu()` yields an in-vault snippet
+  file from the vault, then falls through to the adapter (`Qu` returns null for relative paths, `adapter.exists` never
+  returns null), so every file loads twice: "Loaded 388 snippets" for 194. Harmless (identical copies) but it broke a
+  count check → the setup check compares trigger sets instead. A hidden folder would avoid the double read but loses
+  Latex Suite's vault watcher (no reload on edit) — not worth it. Snippets fire on **keydown**: CDP `Input.insertText`
+  and synthetic `KeyboardEvent`s don't expand them; `node dev/cdp.mjs type ";fb"` (rawKeyDown/char/keyUp) does.
+  Real-vault test (setup → New → Save selection → search → Edit in place → Delete → `;fb` expands, default `sr` too), then
+  reverted: Latex Suite switched back via its settings, `Snippets/` deleted, and after quitting Obsidian its
+  `data.json` restored from a scratch backup (saving through Latex Suite adds 20 default keys; none of Roy's changed).
+  The table lists only Chalk's own snippets: the copied defaults have comments, regex literals and a function, which
+  don't round-trip.
 

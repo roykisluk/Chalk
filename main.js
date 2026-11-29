@@ -6,7 +6,7 @@
 // Derivations: Enter at the end of a $$ block adds a row, lined up at "=" (aligned written for you);
 // Enter on the empty row ends it. Command "Merge into one derivation" joins a run of $$ blocks.
 // Export PDF: pandoc + lualatex, by the note's preset (front matter "chalk: recitation | problem-set | notes").
-const { Plugin, MarkdownView, Notice, SuggestModal, normalizePath, loadMathJax } = require("obsidian");
+const { Plugin, MarkdownView, Notice, Modal, Setting, SuggestModal, TFolder, normalizePath, loadMathJax } = require("obsidian");
 const { EditorView, Decoration, ViewPlugin, Direction, keymap } = require("@codemirror/view");
 const { RangeSetBuilder, Prec } = require("@codemirror/state");
 
@@ -514,6 +514,30 @@ function questionLabels(md) {
   return out;
 }
 
+// ---------- snippets: Chalk's own file in the folder Latex Suite loads snippets from (tested in test.js) ----------
+
+const SNIPPET_DIR = "Snippets";
+// Latex Suite runs each file in the folder as a JS module; Chalk's is a JSON array behind "export default", one a line.
+const readSnippets = (text) => JSON.parse(text.replace(/^\s*export default/, "").replace(/;\s*$/, "").trim() || "[]");
+const snippetFile = (list) => "export default [\n" + list.map((s) => "  " + JSON.stringify(s)).join(",\n") + "\n];\n";
+
+// The list with s saved: in place of the snippet that had trigger `was` (or s's own trigger), else at the end.
+// Another snippet with s's trigger is dropped (Latex Suite would run only one of them).
+function putSnippet(list, s, was = s.trigger) {
+  const clean = { trigger: s.trigger, replacement: s.replacement, options: s.options, ...(s.description ? { description: s.description } : {}) };
+  const out = list.slice(), i = out.findIndex((x) => x.trigger === was);
+  i < 0 ? out.push(clean) : (out[i] = clean);
+  return out.filter((x) => x === clean || x.trigger !== s.trigger);
+}
+
+// Why Latex Suite would reject s, or null. One bad snippet makes it drop the whole folder (back to its settings).
+function snippetError(s) {
+  if (!s.trigger) return "The trigger is empty.";
+  if (!s.replacement) return "The replacement is empty.";
+  if (/r/.test(s.options)) try { new RegExp(s.trigger + "$"); } catch (e) { return "Regex trigger: " + e.message; }
+  return null;
+}
+
 // ---------- rendered math (MathJax 4 tags every output element with data-latex = its own LaTeX) ----------
 
 const SCRIPT = /^mjx-(msub|msup|msubsup|munder|mover|munderover)$/i;  // sub/superscripts and accents
@@ -601,6 +625,73 @@ class PresetModal extends SuggestModal {
   onChooseSuggestion(k) { this.pick(k); }
 }
 
+// A yes/no question → Promise<boolean>.
+function ask(app, title, text, yes) {
+  return new Promise((done) => {
+    const m = new Modal(app);
+    m.titleEl.setText(title);
+    m.contentEl.createEl("p", { text });
+    new Setting(m.contentEl).addButton((b) => b.setButtonText("Cancel").onClick(() => m.close()))
+      .addButton((b) => b.setButtonText(yes).setCta().onClick(() => { done(true); m.close(); }));
+    m.onClose = () => done(false);       // a second done() is ignored
+    m.open();
+  });
+}
+
+class SnippetModal extends Modal {
+  constructor(app, s, save) { super(app); this.s = { ...s }; this.save = save; }
+  onOpen() {
+    const s = this.s, c = this.contentEl;
+    this.titleEl.setText("Snippet");
+    new Setting(c).setName("Trigger").setDesc("What you type, e.g. ;lT").addText((t) => t.setValue(s.trigger).onChange((v) => (s.trigger = v)));
+    new Setting(c).setName("Replacement").setDesc("What it becomes. $0 is where the cursor lands, ${1:x} a field you Tab to.")
+      .addTextArea((t) => { t.setValue(s.replacement).onChange((v) => (s.replacement = v)); t.inputEl.rows = 4; t.inputEl.style.width = "100%"; });
+    new Setting(c).setName("Options").setDesc("m = in math, t = in text, A = expand without Tab, w = only as a whole word, r = regex trigger")
+      .addText((t) => t.setValue(s.options).onChange((v) => (s.options = v)));
+    new Setting(c).setName("Description").addText((t) => t.setValue(s.description || "").onChange((v) => (s.description = v)));
+    new Setting(c).addButton((b) => b.setButtonText("Save").setCta().onClick(async () => {
+      const err = snippetError(s);
+      if (err) return new Notice("Chalk: " + err);
+      if (await this.save(s)) this.close();
+    }));
+  }
+  onClose() { this.contentEl.empty(); }
+}
+
+class SnippetTable extends Modal {
+  constructor(plugin, path) { super(plugin.app); this.plugin = plugin; this.path = path; this.q = ""; }
+  onOpen() {
+    this.titleEl.setText("Chalk snippets");
+    this.modalEl.style.width = "min(900px, 95vw)";
+    const top = new Setting(this.contentEl).setDesc(this.path + ". Latex Suite reloads it a few seconds after a change.")
+      .addSearch((t) => { t.setPlaceholder("Search").onChange((v) => { this.q = v.toLowerCase(); this.render(); }); setTimeout(() => t.inputEl.focus()); })
+      .addButton((b) => b.setButtonText("New").onClick(() => this.edit({ trigger: ";", replacement: "", options: "mA" })));
+    top.settingEl.style.borderTop = "none";
+    this.list = this.contentEl.createDiv();
+    this.render();
+  }
+  edit(s, was) {
+    new SnippetModal(this.app, s, async (n) => (await this.plugin.writeSnippets(this.path, (l) => putSnippet(l, n, was))) && (this.render(), true)).open();
+  }
+  async render() {
+    const all = await this.plugin.snippets(this.path), q = this.q;
+    this.list.empty();
+    const shown = all.filter((s) => [s.trigger, s.replacement, s.description || ""].some((x) => x.toLowerCase().includes(q)));
+    if (!shown.length) this.list.createEl("p", { text: all.length ? "No match." : "No snippets yet: select some LaTeX and run “Save selection as snippet”." });
+    for (const s of shown) {
+      const row = new Setting(this.list).setName(s.trigger).setDesc(s.description || "");
+      row.nameEl.style.fontFamily = "var(--font-monospace)";
+      row.controlEl.createEl("code", { text: s.replacement.length > 60 ? s.replacement.slice(0, 60) + "…" : s.replacement });
+      row.controlEl.createEl("small", { text: s.options });
+      row.addButton((b) => b.setButtonText("Edit").onClick(() => this.edit(s, s.trigger)))
+        .addButton((b) => b.setButtonText("Delete").setWarning().onClick(async () => {
+          if (await this.plugin.writeSnippets(this.path, (l) => l.filter((x) => x.trigger !== s.trigger))) this.render();
+        }));
+    }
+  }
+  onClose() { this.contentEl.empty(); }
+}
+
 // ---------- Obsidian glue ----------
 
 class Chalk extends Plugin {
@@ -643,7 +734,72 @@ class Chalk extends Plugin {
       editor.replaceRange(rule + "\n\nא. ", { line, ch: text.length });
       editor.setCursor({ line: line + rule.split("\n").length - 1, ch: 0 });   // the line for the problem's screenshot
     } });
+    this.addCommand({ id: "save-snippet", name: "Save selection as snippet", editorCallback: async (editor) => {
+      const sel = editor.getSelection().trim();
+      if (!sel) return new Notice("Chalk: select the LaTeX to save first.");
+      const path = await this.snippetPath();
+      if (path) new SnippetModal(this.app, { trigger: ";", replacement: sel, options: "mA" },
+        (s) => this.writeSnippets(path, (l) => putSnippet(l, s))).open();
+    } });
+    this.addCommand({ id: "snippets", name: "Snippets", callback: async () => {
+      const path = await this.snippetPath();
+      if (path) new SnippetTable(this, path).open();
+    } });
     this.app.workspace.onLayoutReady(() => this.hebrewText());
+  }
+
+  // Chalk's snippet file in the folder Latex Suite loads snippets from; the first time, Roy OKs moving there. null = no.
+  async snippetPath() {
+    const ls = this.app.plugins.plugins["obsidian-latex-suite"];
+    if (!ls) return new Notice("Chalk: snippets need the Latex Suite plugin on."), null;
+    const st = ls.settings, loc = normalizePath(st.snippetsFileLocation.trim() || "/");
+    if (st.loadSnippetsFromFile) {
+      if (this.app.vault.getAbstractFileByPath(loc) instanceof TFolder) return normalizePath(loc + "/chalk.js");
+      new Notice("Chalk: Latex Suite loads snippets from the file " + loc + ". Point it at a folder instead " +
+        "(Settings → Latex Suite → Snippets) and Chalk will keep chalk.js there.", 15000);
+      return null;
+    }
+    const dir = SNIPPET_DIR;
+    if (this.app.vault.getAbstractFileByPath(dir)) return new Notice("Chalk: a folder " + dir + " already exists; Latex Suite would read every file in it.", 10000), null;
+    if (!(await ask(this.app, "Keep snippets in the vault?", "Latex Suite keeps your snippets inside its settings, where Chalk " +
+      "can't add to them. Chalk will copy them to " + dir + "/latex-suite.js, keep its own in " + dir + "/chalk.js, and switch " +
+      "Latex Suite to load that folder. The copy in Latex Suite's settings stays as it is (turn \"Load snippets from file\" " +
+      "off to go back).", "Set up"))) return null;
+    // Latex Suite 1.14.5 reads each in-vault snippet file twice (vault, then adapter), so compare triggers, not counts.
+    const loaded = () => new Set(ls.CMSettings.snippets.all.map((x) => String(x.trigger)));
+    const v = this.app.vault, before = loaded();
+    await v.createFolder(dir);
+    await v.create(dir + "/latex-suite.js", "// Copied from Latex Suite's settings by Chalk, " + new Date().toISOString().slice(0, 10) +
+      ". Edit freely: Latex Suite reloads this folder on change.\nexport default " + st.snippets + "\n");
+    await v.create(dir + "/chalk.js", snippetFile([]));
+    Object.assign(st, { loadSnippetsFromFile: true, snippetsFileLocation: dir });
+    await ls.saveSettings(true);                        // Latex Suite's own path, as its settings toggle does
+    if (!st.loadSnippetsFromFile)                       // its own fallback when the files don't parse
+      return new Notice("Chalk: Latex Suite couldn't read " + dir + "/ and went back to its settings.", 0), null;
+    const after = loaded(), lost = [...before].filter((t) => !after.has(t));
+    if (lost.length) {
+      new Notice("Chalk: after the switch Latex Suite is missing " + lost.length + " snippet(s) (" + lost.slice(0, 5).join(" ") +
+        "). Check Settings → Latex Suite; turning \"Load snippets from file\" off brings the old ones back.", 0);
+      return null;
+    }
+    return dir + "/chalk.js";
+  }
+
+  async snippets(path) {
+    const f = this.app.vault.getAbstractFileByPath(path);
+    return f ? readSnippets(await this.app.vault.read(f)) : [];
+  }
+
+  // Rewrites Chalk's snippet file with change(list). false (and a Notice) if the file isn't Chalk's JSON any more.
+  async writeSnippets(path, change) {
+    try {
+      const f = this.app.vault.getAbstractFileByPath(path) || (await this.app.vault.create(path, snippetFile([])));
+      await this.app.vault.process(f, (t) => snippetFile(change(readSnippets(t))));
+      return true;
+    } catch (e) {
+      new Notice("Chalk: couldn't update " + path + " (" + e.message + "). Chalk only writes the plain list it made.", 10000);
+      return false;
+    }
   }
 
   exportCmd(checking, solutions) {
@@ -780,3 +936,7 @@ module.exports.shapeAst = shapeAst;
 module.exports.exportPdf = exportPdf;
 module.exports.questionLabels = questionLabels;
 module.exports.equationNumbers = equationNumbers;
+module.exports.readSnippets = readSnippets;
+module.exports.snippetFile = snippetFile;
+module.exports.putSnippet = putSnippet;
+module.exports.snippetError = snippetError;
