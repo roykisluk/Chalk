@@ -68,3 +68,8 @@ Stop it by PID, never `pkill -f <pattern>` (matches your own shell).
   the old URL), folder `Roybox/Tools/Chalk`. Name checked free among the 11,055 obsidian-releases ids/names. The vault's old
   `.obsidian/plugins/math-pick/` must be disabled in the app and then deleted; it has no `data.json` to carry over.
 
+- 2026-11-29 — Moved to the Mac (`Roybox/Tools/Chalk`, Obsidian 1.15.1). `install.sh` passes and installs to
+  `.obsidian/plugins/chalk/`. Export spike (pandoc 3.13 + MacTeX 2026 lualatex, `culmus` in TeX Live) builds both
+  `solutions=true/false` with David CLM + Nachlieli CLM embedded; page 1 looks like the Linux result (RTL title, numbered
+  `align`, framed solution boxes). Math fonts come out as CM Type 1, not Latin Modern OpenType — fine for now.
+  Roy's in-vault check of v0.2 on the Mac: pending.
