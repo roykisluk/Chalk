@@ -156,6 +156,23 @@ a = shapeAst(note(), { fm: {}, text: "English only", name: "N", solutions: true,
 assert.deepStrictEqual([a.meta.title.c, a.meta.hebrew.c, a.meta.questions.c], ["N", false, false]);  // no preset → notes
 assert.ok(a.blocks.some((b) => b.t === "HorizontalRule"));
 
+// Slides: plain beamer for a later restyle — callouts → blocks, unnumbered math, images fit the slide, no questions
+const deck = () => ({ meta: {}, blocks: [
+  { t: "Para", c: [M("a = b"), BR, M("= c")] },
+  { t: "BlockQuote", c: [{ t: "Para", c: [S("[!warning]"), { t: "Space" }, S("Careful"), BR, S("body")] }] },
+  { t: "HorizontalRule" },
+  { t: "Para", c: [{ t: "Image", c: [["", [], [["width", "300px"]]], [], ["a.png", ""]] }] }] });
+a = shapeAst(deck(), { fm: { chalk: "slides", title: "Talk" }, name: "N", solutions: true, images: new Map([["a.png", "img0.png"]]) });
+assert.strictEqual(a.blocks[0].c[0].c[1], "\\begin{align*}\na &= b \\\\\n&= c\n\\end{align*}");
+assert.strictEqual(a.blocks[1].c[0].c[1], "\\begin{alertblock}{");
+assert.strictEqual(a.blocks[a.blocks.length - 3].c[1], "\\end{alertblock}");
+assert.strictEqual(a.blocks[a.blocks.length - 2].t, "HorizontalRule");                  // pandoc's beamer writer: a new slide
+assert.strictEqual(a.blocks[a.blocks.length - 1].c[0].c[1], "\\includegraphics[width=\\linewidth,height=0.7\\textheight,keepaspectratio]{img0.png}");
+assert.deepStrictEqual([a.meta.questions.c, a.meta.hebrew.c], [false, false]);
+assert.strictEqual(exportText("a\n. . .\nb"), "a\n\n. . .\n\nb");                      // a pause is its own paragraph
+assert.deepStrictEqual(questionLabels("---\nchalk: slides\n---\n# A\n## x"), []);
+assert.deepStrictEqual(equationNumbers("---\nchalk: slides\n---\n$$a = b$$").numbers, []);
+
 // Editor labels
 const lab = (md) => questionLabels(md).map((l) => l.line + " " + l.text);
 assert.deepStrictEqual(lab("---\nchalk: recitation\n---\n\nimg\n$$\n----\n$$\ntext\n\n----\n\n----\nnext\n```\n----\n```"),

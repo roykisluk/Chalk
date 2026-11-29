@@ -5,7 +5,7 @@
 // Also: math stays left-to-right inside Hebrew (RTL) lines, both in the source and when rendered.
 // Derivations: Enter at the end of a $$ block adds a row, lined up at "=" (aligned written for you);
 // Enter on the empty row ends it. Command "Merge into one derivation" joins a run of $$ blocks.
-// Export PDF: pandoc + lualatex, by the note's preset (front matter "chalk: recitation | problem-set | notes").
+// Export PDF: pandoc + lualatex, by the note's preset (front matter "chalk: recitation | problem-set | notes | slides").
 const { Plugin, MarkdownView, Notice, Modal, Setting, SuggestModal, TFolder, normalizePath, loadMathJax,
   setIcon } = require("obsidian");
 const { EditorView, Decoration, ViewPlugin, Direction, keymap } = require("@codemirror/view");
@@ -222,9 +222,10 @@ function wholeEquation(tex) {
 
 // Presets (front matter "chalk: …"): the keys "Set note preset" adds, and whether the note is Hebrew by default.
 const PRESETS = {
-  recitation: { keys: ["course", "recitation", "date"], hebrew: true, desc: "---- starts the next question (Hebrew handout)" },
-  "problem-set": { keys: ["title", "course", "date"], hebrew: true, desc: "# is a question, ## a part; > [!solution] boxes" },
+  recitation: { keys: ["course", "recitation", "date"], hebrew: true, questions: true, desc: "---- starts the next question (Hebrew handout)" },
+  "problem-set": { keys: ["title", "course", "date"], hebrew: true, questions: true, desc: "# is a question, ## a part; > [!solution] boxes" },
   notes: { keys: ["title", "author", "date"], hebrew: false, desc: "English article, numbered sections" },
+  slides: { keys: ["title", "author", "date"], hebrew: false, desc: "## is a slide, ---- an untitled one, a \". . .\" line pauses (beamer)" },
 };
 const HEB = /[\u0590-\u05FF]/;
 const presetOf = (fm, body) => (PRESETS[fm.chalk] ? fm.chalk : HEB.test(body) ? "recitation" : "notes");
@@ -238,7 +239,8 @@ function exportText(md) {
     .replace(/!\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/g, (_, t, w) =>
       "![](" + encodeURIComponent(t.trim()).replace(/[()]/g, escape) + ")" + (/^\d+$/.test(w || "") ? "{width=" + w + "px}" : ""))
     .replace(/\[\[([^\]|]+)(?:\|([^\]]*))?\]\]/g, (_, t, a) => a || t)
-    .replace(new RegExp(SEPARATOR.source, "gm"), "\n$1");          // a rule, not a setext heading or list text
+    .replace(new RegExp(SEPARATOR.source, "gm"), "\n$1")           // a rule, not a setext heading or list text
+    .replace(/^[ \t]*\. \. \.[ \t]*$/gm, "\n. . .\n");                 // a slide pause is its own paragraph
   for (const r of mathRanges(md).reverse())                       // a blank line would end pandoc's $$ early
     if (r.display) md = md.slice(0, r.from) + md.slice(r.from, r.to).replace(/\n\s*\n/g, "\n") + md.slice(r.to);
   return md;
@@ -283,7 +285,8 @@ function countNumbers(tex) {
 // for each numbered $$ block. A run is what pandoc reads as one paragraph: only line breaks (and ">") between blocks.
 function equationNumbers(md) {
   const { fm } = noteMeta(md);
-  const hebrew = hebrewOf(fm, presetOf(fm, md)), numbers = [];
+  const preset = presetOf(fm, md), hebrew = hebrewOf(fm, preset), numbers = [];
+  if (preset === "slides") return { hebrew, numbers };          // slides print math unnumbered
   md = md.replace(/%%[\s\S]*?%%/g, (c) => c.replace(/[^\n]/g, " "));   // comments don't print
   const ds = mathRanges(md).filter((m) => m.display);
   const tex = (m) => {
@@ -347,6 +350,7 @@ function callout(b, o) {
   if (!m) { b.c = blocks(b.c, o); return [b]; }
   const kind = m[1].toLowerCase();
   if (kind === "solution" && !o.solutions) return [];
+  const env = !o.slides ? "chalkbox" : kind === "warning" ? "alertblock" : kind === "example" ? "exampleblock" : "block";
   const rest = first.c.slice(1), br = rest.findIndex((x) => x.t === "LineBreak" || x.t === "SoftBreak");
   let title = br < 0 ? rest : rest.slice(0, br);
   while (title.length && gap(title[0])) title.shift();
@@ -355,8 +359,9 @@ function callout(b, o) {
     title = [{ t: "Str", c: t }];
   }
   const body = br < 0 ? b.c.slice(1) : [{ t: first.t, c: rest.slice(br + 1) }, ...b.c.slice(1)];
-  return [{ t: "Plain", c: [raw("RawInline", "\\begin{chalkbox}[" + (/^(solution|reminder)$/.test(kind) ? kind : "chalk") + "]{"), ...inlines(title), raw("RawInline", "}")] },
-    ...blocks(body, o), raw("RawBlock", "\\end{chalkbox}")];
+  const open = o.slides ? "\\begin{" + env + "}{" : "\\begin{chalkbox}[" + (/^(solution|reminder)$/.test(kind) ? kind : "chalk") + "]{";
+  return [{ t: "Plain", c: [raw("RawInline", open), ...inlines(title), raw("RawInline", "}")] },
+    ...blocks(body, o), raw("RawBlock", "\\end{" + env + "}")];
 }
 
 function blocks(bs, o) {
@@ -375,7 +380,7 @@ function blocks(bs, o) {
 function shapeAst(ast, o) {
   const fm = o.fm || {}, preset = presetOf(fm, o.text || "");
   const hebrew = hebrewOf(fm, preset);
-  o = { ...o, hebrew };
+  o = { ...o, hebrew, slides: preset === "slides" };
   each(ast.blocks, (n) => {
     if (n.t !== "Image" || !o.images.has(n.c[2][0])) return;
     const f = o.images.get(n.c[2][0]);
@@ -383,6 +388,11 @@ function shapeAst(ast, o) {
     else Object.assign(n, { t: "Code", c: [["", [], []], "[missing: " + decodeURIComponent(n.c[2][0]) + "]"] });
   });
   let bs = blocks(ast.blocks, o);
+  if (o.slides) each(bs, (n) => {                   // plain beamer, for a later restyle: math unnumbered, images fit the slide
+    if (n.t === "RawInline") n.c[1] = n.c[1].replace("\\vspace{-\\baselineskip}\n", "").replace(/ \\notag/g, "").replace(/\{(align|equation)\}/g, "{$1*}");
+    // ponytail: every image fills a 0.7-height box (a set width is ignored); per-image sizes if sketches need them
+    else if (n.t === "Image") Object.assign(n, raw("RawInline", "\\includegraphics[width=\\linewidth,height=0.7\\textheight,keepaspectratio]{" + n.c[2][0] + "}"));
+  });
   if (preset === "recitation") {                    // each ---- starts the next question
     const segs = [[]];
     for (const b of bs) b.t === "HorizontalRule" ? segs.push([]) : segs[segs.length - 1].push(b);
@@ -394,7 +404,7 @@ function shapeAst(ast, o) {
   for (const [k, v] of Object.entries(fm)) if (v !== null && v !== "" && typeof v !== "object") meta[k] = typeof v === "boolean" ? { t: "MetaBool", c: v } : str(v);
   const title = fm.title || (preset === "recitation" && fm.recitation != null && fm.recitation !== ""
     ? (hebrew ? "פתרון תרגול " : "Recitation ") + fm.recitation : o.name);
-  Object.assign(meta, { title: str(title), hebrew: { t: "MetaBool", c: hebrew }, questions: { t: "MetaBool", c: preset !== "notes" } });
+  Object.assign(meta, { title: str(title), hebrew: { t: "MetaBool", c: hebrew }, questions: { t: "MetaBool", c: !!PRESETS[preset].questions } });
   ast.meta = meta;
   return ast;
 }
@@ -404,7 +414,8 @@ const READ = "markdown+hard_line_breaks+lists_without_preceding_blankline-blank_
 // Homebrew's pandoc and MacTeX: Obsidian started from the Dock doesn't have them on PATH.
 const TOOLS = "/opt/homebrew/bin:/usr/local/bin:/Library/TeX/texbin:";
 
-// Writes the PDF to out → {missing: image links not found, warnings: pandoc's stderr}.
+// Writes the PDF to out → {missing: image links not found, warnings: pandoc's stderr}. Slides also write the beamer
+// source (out with .tex) and its images beside the PDF.
 // resolve(src) → Promise of {path} | {data: Buffer, ext, width (CSS px)} | null. dir: an empty scratch folder.
 async function exportPdf({ text, fm, name, out, solutions, resolve, dir }) {
   const fs = require("fs"), path = require("path"), { execFile } = require("child_process");
@@ -412,7 +423,8 @@ async function exportPdf({ text, fm, name, out, solutions, resolve, dir }) {
     { cwd: dir, env: { ...process.env, PATH: TOOLS + (process.env.PATH || "") }, maxBuffer: 64 << 20 },
     (err, _o, e) => (err ? fail(new Error((e || err.message).trim())) : ok(e.trim()))));
   fs.writeFileSync(path.join(dir, "note.md"), exportText(text));
-  fs.writeFileSync(path.join(dir, "chalk.latex"), TEMPLATE);
+  const slides = presetOf(fm || {}, text) === "slides";
+  fs.writeFileSync(path.join(dir, "chalk.latex"), slides ? BEAMER : TEMPLATE);
   await run(["note.md", "-f", READ, "-t", "json", "-o", "note.json"]);
   const ast = JSON.parse(fs.readFileSync(path.join(dir, "note.json"), "utf8"));
   const images = new Map(), widths = new Map();
@@ -430,7 +442,12 @@ async function exportPdf({ text, fm, name, out, solutions, resolve, dir }) {
     if (n.t === "Image" && widths.has(n.c[2][0]) && !n.c[0][2].some(([k]) => k === "width")) n.c[0][2].push(["width", widths.get(n.c[2][0]) + "px"]);
   });
   fs.writeFileSync(path.join(dir, "note.json"), JSON.stringify(ast));
-  const warnings = await run(["note.json", "-f", "json", "-o", out, "--pdf-engine=lualatex", "--template=chalk.latex"]);
+  const args = ["note.json", "-f", "json", "--template=chalk.latex", ...(slides ? ["-t", "beamer", "--slide-level=2", "--syntax-highlighting=none"] : [])];
+  if (slides) {
+    await run([...args, "-o", out.replace(/\.pdf$/i, ".tex")]);
+    for (const f of images.values()) if (f) fs.copyFileSync(path.join(dir, f), path.join(path.dirname(out), f));
+  }
+  const warnings = await run([...args, "-o", out, "--pdf-engine=lualatex"]);
   return { missing: [...images].filter(([, f]) => !f).map(([s]) => decodeURIComponent(s)), warnings };
 }
 
@@ -485,6 +502,25 @@ $body$
 \end{document}
 `;
 
+// Slides: plain beamer that pdflatex and lualatex both build, so a later pass can restyle it (Roy applies jambro).
+const BEAMER = String.raw`% Sketch exported by Chalk from an Obsidian note. Plain beamer: restyle it (e.g. jambro) in a copy.
+% Chalk's next export overwrites this file only while it is unedited.
+\documentclass[aspectratio=169,11pt]{beamer}
+\usepackage{amsmath,amssymb,cancel,longtable,booktabs,array}
+\providecommand{\tightlist}{\setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
+\newcounter{none}  % pandoc's tables: \def\LTcaptype{none}
+\setbeamertemplate{navigation symbols}{}
+\setbeamertemplate{footline}{\hfill\insertframenumber\,/\,\inserttotalframenumber\hspace{1em}\vspace{0.6em}}
+\AtBeginSection{\frame{\sectionpage}}
+\title{$title$}
+\author{$author$}
+\date{$date$}
+\begin{document}
+\frame{\titlepage}
+$body$
+\end{document}
+`;
+
 // Editor labels, so the note reads like the PDF: [{line, text}] — "שאלה N:" where a question starts, "א." on ##.
 // Only for notes that name their preset: Roy's older Hebrew notes stay unlabelled.
 // The front matter keys the editor reads (a cheap regex; export uses Obsidian's parser).
@@ -496,7 +532,7 @@ function noteMeta(md) {
 
 function questionLabels(md) {
   const { fmText, fm } = noteMeta(md);
-  if (!PRESETS[fm.chalk] || fm.chalk === "notes") return [];
+  if (!PRESETS[fm.chalk]?.questions) return [];
   const hebrew = hebrewOf(fm, fm.chalk), lines = md.split("\n"), out = [];
   const q = (k) => (hebrew ? "שאלה " + k + ":" : "Question " + k + ".");
   let n = 0, part = 0, open = fm.chalk === "recitation", math = false, code = false;
@@ -1059,21 +1095,29 @@ class Chalk extends Plugin {
     return true;
   }
 
-  // PDF next to the note ("name.pdf", or "name - questions.pdf" without solutions), then opened.
+  // PDF next to the note ("name.pdf", or "name - questions.pdf" without solutions), then opened. Slides go in a
+  // "name slides" folder with their .tex and images; a .tex edited since Chalk wrote it is never overwritten.
   async exportNote(view, solutions) {
-    const fs = require("fs"), path = require("path"), os = require("os");
-    const file = view.file, name = file.basename + (solutions ? "" : " - questions");
-    const rel = normalizePath((file.parent ? file.parent.path : "") + "/" + name + ".pdf"), out = this.app.vault.adapter.getFullPath(rel);
+    const fs = require("fs"), path = require("path"), os = require("os"), adapter = this.app.vault.adapter;
+    const file = view.file, name = file.basename + (solutions ? "" : " - questions"), text = view.getViewData();
+    const fm = this.app.metadataCache.getFileCache(file)?.frontmatter || {}, slides = presetOf(fm, text) === "slides";
+    const folder = (file.parent ? file.parent.path : "") + (slides ? "/" + file.basename + " slides" : "");
+    const rel = normalizePath(folder + "/" + name + ".pdf"), out = adapter.getFullPath(rel), texRel = rel.replace(/\.pdf$/, ".tex");
     const data = (await this.loadData()) || {}, mine = data.exported || [];   // PDFs Chalk wrote: the only ones it overwrites
-    if (!mine.includes(rel) && (await this.app.vault.adapter.exists(rel)))
+    if (!mine.includes(rel) && (await adapter.exists(rel)))
       return new Notice("Chalk: " + rel + " already exists and Chalk didn't write it. Rename it or the note.", 10000);
+    const hash = (s) => require("crypto").createHash("sha1").update(s).digest("hex"), texHash = data.texHash || {};
+    if (slides && (await adapter.exists(texRel)) && hash(await adapter.read(texRel)) !== texHash[texRel])
+      return new Notice("Chalk: " + texRel + " was edited after Chalk wrote it. Move or rename it to export again.", 10000);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chalk-"));
     const busy = new Notice("Chalk: exporting " + name + ".pdf…", 0);
     try {
-      const { missing, warnings } = await exportPdf({ text: view.getViewData(), name: file.basename, out, solutions, dir,
-        fm: this.app.metadataCache.getFileCache(file)?.frontmatter || {}, resolve: (src) => this.embed(src, file) });
+      if (slides) fs.mkdirSync(path.dirname(out), { recursive: true });
+      const { missing, warnings } = await exportPdf({ text, name: file.basename, out, solutions, dir, fm,
+        resolve: (src) => this.embed(src, file) });
       fs.rmSync(dir, { recursive: true, force: true });
-      if (!mine.includes(rel)) await this.saveData({ ...data, exported: [...mine, rel] });
+      if (slides) texHash[texRel] = hash(fs.readFileSync(adapter.getFullPath(texRel), "utf8"));
+      await this.saveData({ ...data, exported: mine.includes(rel) ? mine : [...mine, rel], ...(slides ? { texHash } : {}) });
       if (warnings) console.warn("Chalk export:", warnings);
       new Notice("Chalk: wrote " + name + ".pdf" + (missing.length ? "\nNot found: " + missing.join(", ") : ""), missing.length ? 10000 : 4000);
       require("electron").shell.openPath(out);

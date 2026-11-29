@@ -19,7 +19,7 @@ Math-o-mir-style term picking for Roy's Obsidian vault (iCloud, `iCloud~md~obsid
   up at `=`, `align`/`aligned` rows kept as typed, one number on the last row. Embeds resolved by Obsidian; Excalidraw
   drawings rendered on the spot with `ExcalidrawAutomate.getAPI().createPNG` (light, scale 2, printed at half the pixel
   width = the size Obsidian shows). Terminal twin: `node dev/export.js note.md out.pdf [--no-solutions] [--attachments DIR]`.
-- **Presets:** front matter `chalk: recitation | problem-set | notes` (command *Set note preset* adds the keys).
+- **Presets:** front matter `chalk: recitation | problem-set | notes | slides` (command *Set note preset* adds the keys).
   recitation: `----` starts the next question ("שאלה N:"), title "פתרון תרגול N", "א." at a line start is bold;
   problem-set: `#` = question, `##` = part (א.); notes: English article. `> [!solution]` / `> [!reminder]` / other
   callouts → framed boxes. No `chalk:` key: Hebrew notes export as recitation, others as notes; the editor's
@@ -32,6 +32,13 @@ Math-o-mir-style term picking for Roy's Obsidian vault (iCloud, `iCloud~md~obsid
   Suite loads; the first use asks Roy, copies Latex Suite's settings snippets to `Snippets/latex-suite.js` and switches
   Latex Suite to that folder through its own `saveSettings` (its settings copy stays). Chalk never writes Latex Suite's
   `data.json` and only edits its own file; Latex Suite reloads the folder ~3 s after a change.
+- **Slides (v0.7):** `chalk: slides` (English research talk). *Export PDF* writes a folder `<note> slides/` next to the
+  note: `<note>.tex` (plain beamer 16:9, pdflatex- and lualatex-safe), its images and `<note>.pdf`. Roy sketches the talk
+  here, then has Claude restyle the `.tex` (jambro, via Scholarship's `deck` skill) and edits it in VS Code. pandoc's
+  beamer writer (`--slide-level=2`): `#` = section page, `##` = slide title, `----` = untitled slide, a `. . .` line =
+  `\pause`. Callouts → `block` (`warning` → alertblock, `example` → exampleblock), math unnumbered (`align*`), images fill
+  a `\linewidth × 0.7\textheight` box. A `.tex` edited since Chalk wrote it (sha1 in `data.json` `texHash`) is never
+  overwritten. No Hebrew in slides yet.
 - **Excalidraw (v0.6):** in a drawing, **T** (key position, so the Hebrew layout works) then a click opens a small
   Obsidian markdown editor there holding `$|$`: Latex Suite's snippets run in it and show its preview. Enter or a click
   elsewhere places the label (`labelTex`): math → a LaTeX image via `ea.addLaTex` (needs the **Excalidraw Extras**
@@ -216,3 +223,16 @@ Suite's), so key handling can be tested without real typing.
   are just letters; the strip appears on a freshly opened drawing.
   Defaults Roy may want changed: labels 1.3× (by eye); axes black, 360×400 (median of his); labels keep the font
   of the drawing's current text settings; editing or recolouring a label redraws it at 1.3× (a resize is lost).
+- 2026-11-29 — v0.7 slides preset. Roy: research talks, beamer PDF, `##`/`----` slide breaks, `. . .` pauses; he'll
+  sketch in Obsidian, then have Claude apply the jambro theme and edit in VS Code — so the `.tex` is the deliverable,
+  kept plain (own 15-line template, not pandoc's ~100-line beamer default). Problems hit: (1) `. . .` between lines is
+  text, not a pause (hard_line_breaks keeps it in the paragraph) → `exportText` gives it its own paragraph. (2) pandoc's
+  tables write `\def\LTcaptype{none}`; without its template → "No counter 'none' defined" → `\newcounter{none}`.
+  (3) Code blocks came out as pandoc's `Shaded`/`Highlighting` macros → `--syntax-highlighting=none` (plain verbatim).
+  Checks: synthetic deck (sections, pauses, callouts, code, image, table) builds with lualatex (Chalk) and pdflatex
+  (latexmk, jambro's engine), 9 pages each; real Obsidian 1.15.1: export → folder with .tex/.pdf/img0.png, re-export
+  overwrites, an edited .tex is refused and kept, no equation numbers or question labels in a slides note; then deleted
+  and Chalk's `data.json` entries removed. Not checked: applying jambro to an export (Roy's next step), Excalidraw
+  drawings in slides (same `embed` path as the PDF export), Hebrew. Defaults Roy may want changed: folder next to the
+  note; images ignore a set width; section pages from `\AtBeginSection` (jambro skips non-frame macros, but this one is
+  in the preamble).
