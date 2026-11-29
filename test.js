@@ -197,12 +197,15 @@ assert.strictEqual(snippetError({ trigger: "(a)", replacement: "x", options: "rm
 const RED = "#e03131", L = (s) => labelTex(s, RED);
 assert.deepStrictEqual(L("$Q_m = 33$"), { tex: "\\color{#e03131}{Q_m = 33}" });
 assert.deepStrictEqual(L("$\\theta x_{1} $"), { tex: "\\color{#e03131}{\\theta x_{1}}" });          // a command's separating space stays
-assert.deepStrictEqual(L("$AC of 1 firm$"), { tex: "\\color{#e03131}{AC\\ \\text{of}\\ 1\\ \\text{firm}}" });
+assert.deepStrictEqual(L("$AC of 1 firm$"), { tex: "\\color{#e03131}{AC\\ of\\ 1\\ \\text{firm}}" });
 assert.deepStrictEqual(L("Cost"), { tex: "\\color{#e03131}{\\text{Cost}}" });
 assert.deepStrictEqual(L("$MC=w$"), { tex: "\\color{#e03131}{MC=w}" });
 assert.deepStrictEqual(L("$\\text{AC of} q$"), { tex: "\\color{#e03131}{\\text{AC of} q}" });      // own \text: left alone
 assert.deepStrictEqual(L("$פ׳ ביקוש$"), { text: "פ׳ ביקוש" });
 assert.deepStrictEqual(L("$MR מצרפי$"), { text: "MR מצרפי" });
+assert.deepStrictEqual(L("\\color{green}e=mc^2"), { tex: "\\color{#e03131}{\\color{green}e=mc^2}" });   // Excalidraw's own boilerplate
+assert.deepStrictEqual(L("\\begin{cases} a & x \\end{cases}"), { tex: "\\color{#e03131}{\\begin{cases} a & x \\end{cases}}" });
+assert.deepStrictEqual(L("\\frac{Cost}{q}"), { tex: "\\color{#e03131}{\\frac{\\text{Cost}}{q}}" });   // words inside \frac still upright
 assert.strictEqual(L("$$"), null);
 assert.deepStrictEqual(labelSource(L("$Q_m$").tex), { src: "Q_m", color: RED });
 assert.deepStrictEqual(labelSource("e=mc^2"), { src: "e=mc^2", color: null });                    // a formula Chalk didn't make

@@ -1,6 +1,6 @@
 // Drive a test Obsidian over DevTools (see CLAUDE.md "Testing in real Obsidian").
 // node dev/cdp.mjs eval "<async js body>"   |   node dev/cdp.mjs type ";fb"   |   node dev/cdp.mjs shot out.png
-// node dev/cdp.mjs click "x,y[,clicks]" (CSS pixels; clicks=2 → double-click)
+// node dev/cdp.mjs click "x,y[,clicks]" (CSS pixels; clicks=2 → double-click)   |   node dev/cdp.mjs key "א,KeyT" (key + position)
 import fs from "fs";
 const [, , cmd, arg] = process.argv;
 const list = await (await fetch("http://localhost:9333/json/list")).json();
@@ -15,6 +15,10 @@ if (cmd === "eval") {
 } else if (cmd === "type") {             // real key presses, one char at a time (Latex Suite's snippets run on keydown)
   for (const text of arg) for (const type of ["rawKeyDown", "char", "keyUp"])
     await send("Input.dispatchKeyEvent", { type, key: text, text: type === "char" ? text : undefined });
+} else if (cmd === "key") {            // one key with its physical position (Chalk's T is by position, for the Hebrew layout)
+  const [key, code] = arg.split(",");
+  for (const type of ["rawKeyDown", "char", "keyUp"])
+    await send("Input.dispatchKeyEvent", { type, key, code, text: type === "char" ? key : undefined });
 } else if (cmd === "click") {          // real mouse: pointer events reach Excalidraw's canvas as from a hand
   const [x, y, n = 1] = arg.split(",").map(Number);
   for (let c = 1; c <= n; c++) for (const type of ["mousePressed", "mouseReleased"])

@@ -208,5 +208,11 @@ Suite's), so key handling can be tested without real typing.
   places it; double-click edits in place; red swatch recolours a selected label; Hebrew layout's T (code KeyT) → "צרכן 1"
   as red text; axes; Esc; laser; dashed on a really-clicked line. The embed editor is an internal-API trick (`ponytail:`);
   if it breaks, T falls back to Excalidraw's text tool with a Notice.
+  Second pass (after review): (8) the word rule turned `\color{green}` into `\color{\text{green}}` and `mc^2` into
+  `\text{mc}^2` → name arguments of \color/\begin/\math…/\text… are skipped, and only words of 3+ letters go upright
+  ("of" stays slanted); a kept space follows only a letter, digit or Chalk's own \text{}. (9) An edit took two undos
+  (add new, then delete old) → the old label is marked deleted in the same `addElementsToView`: one undo. Also checked
+  with real key events (`cdp.mjs key "א,KeyT"`): T typed inside the label editor and א inside Excalidraw's own text box
+  are just letters; the strip appears on a freshly opened drawing.
   Defaults Roy may want changed: labels 1.3× (by eye); axes black, 360×400 (median of his); labels keep the font
-  of the drawing's current text settings; recolouring a label redraws it (new image).
+  of the drawing's current text settings; editing or recolouring a label redraws it at 1.3× (a resize is lost).

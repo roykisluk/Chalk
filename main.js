@@ -544,16 +544,20 @@ function snippetError(s) {
 
 const LABEL = /^\\color\{(#[0-9a-fA-F]{6})\}\{([\s\S]*)\}$/;   // how Chalk stores a label: colour around the source
 
+// A command (with the {name} argument of the ones that take a name: \color{green}, \begin{cases}), or a word.
+const NAMED_ARG = /(\\(?:begin|end|color|textcolor|operatorname\*?|math[a-z]+|text[a-z]*)\{[^{}]*\}|\\[A-Za-z]+)|[A-Za-z]{3,}/g;
+
 // {text} for a plain label (any Hebrew: MathJax letter-reverses it), {tex} for a rendered one, null if empty.
-// Math mode drops spaces and slants words, so words of 3+ letters (or 2 lowercase) go upright in \text{} and a
+// Math mode drops spaces and slants words, so words of 3+ letters go upright in \text{} (2 letters stay math: mc^2) and a
 // space between two words stays a space. ponytail: skipped once the source has its own \text/\mathrm.
 function labelTex(src, color) {
   const s = src.replace(/^\s*\$+|\$+\s*$/g, "").trim();
   if (!s) return null;
   if (HEB.test(s)) return { text: s };
   const t = /\\(text|mathrm|operatorname)\b/.test(s) ? s : s
-    .replace(/(\\[A-Za-z]+)|[A-Za-z]{3,}|\b[a-z]{2}\b/g, (m, cmd) => (cmd ? m : "\\text{" + m + "}"))
-    .replace(/([A-Za-z0-9}])\s+(?=[A-Za-z0-9]|\\text\{)/g, (m, c, i, str) => (/\\[A-Za-z]+$/.test(str.slice(0, i + 1)) ? m : c + "\\ "));
+    .replace(NAMED_ARG, (m, cmd) => (cmd ? m : "\\text{" + m + "}"))
+    .replace(/(\\text\{[^{}]*\}|[A-Za-z0-9])\s+(?=[A-Za-z0-9]|\\text\{)/g,
+      (m, c, i, str) => (/\\[A-Za-z]+$/.test(str.slice(0, i + c.length)) ? m : c + "\\ "));
   return { tex: "\\color{" + color + "}{" + t + "}" };
 }
 
@@ -927,8 +931,8 @@ class Chalk extends Plugin {
       Object.assign(ea.style, { strokeColor: color, fontFamily: st.currentItemFontFamily, fontSize: st.currentItemFontSize });
       if (r.text) ea.addText(at.x, at.y, r.text);
       else await ea.addLaTex(at.x, at.y, r.tex, LABEL_SCALE, LABEL_SCALE, { throwOnError: true });
+      if (old) { ea.copyViewElementsToEAforEditing([old]); ea.getElement(old.id).isDeleted = true; }   // one update = one undo
       await ea.addElementsToView(false, false, true);   // save=false, as Excalidraw's own LaTeX insert (true leaves a placeholder)
-      if (old) ea.deleteViewElements([old]);
     } catch (err) {
       new Notice("Chalk: " + (err.message || "MathJax couldn't read that LaTeX."), 8000);
       if (x != null) this.labelEditor(view, x, y, at, src.replace(/^\s*\$+|\$+\s*$/g, ""), color, old);   // back, to fix it
