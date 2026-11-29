@@ -26,7 +26,7 @@ Math-o-mir-style term picking for Roy's Obsidian vault (iCloud, `iCloud~md~obsid
 - **Presets:** front matter `chalk: recitation | problem-set | notes | slides` (command *Set note preset* adds the keys).
   recitation: `----` starts the next question ("שאלה N:"), title "פתרון תרגול N", "א." at a line start is bold;
   problem-set: `#` = question, `##` = part (א.); notes: English article. `> [!solution]` / `> [!reminder]` / other
-  callouts → framed boxes. Language: English unless the front matter says `lang: he` (Roy, 2026-11-29: "always English"). No `chalk:` key:
+  callouts → framed boxes. Language: Hebrew if the note has Hebrew text, else English; `lang: he|en` overrides (`hebrewOf`). No `chalk:` key:
   notes with Hebrew text export as recitation, others as notes; the editor's
   "שאלה N:" labels show only when the key is set. Command *New question* inserts `----`, a line for the screenshot (cursor there) and a `פתרון:` line
   ("Solution:" in English notes). **Solutions:** in recitation/problem-set notes a line `פתרון:` starts the solution,
@@ -345,3 +345,9 @@ Suite's), so key handling can be tested without real typing.
   `lang: he`; the presets lost their `hebrew` flag. Hebrew labels, `פתרון:`, RTL PDF need `lang: he` now. None of Roy's
   notes had a `chalk: recitation/problem-set` key; his 12 Hebrew notes without a `chalk:` key used to export as Hebrew
   recitations and now get English labels unless `lang: he` is added (not done: his notes, his call).
+- 2026-11-29 — Reversed the "always English" step within the hour: Roy asked whether Hebrew writing renders RTL
+  anyway. Checked by exporting one Hebrew note both ways: Obsidian's editor shows Hebrew RTL by itself, but the PDF
+  without `lang: he` was left-aligned, English-labelled, and sentence order around inline math was garbled. Roy chose
+  **detect from text**: `hebrewOf(fm, text)` = `lang:` if set, else any Hebrew character in the note. English notes see
+  no Hebrew; his 12 Hebrew notes without a `chalk:` key export as before, no front-matter edits. Known quirk: *New
+  question* in a still-empty note types `Solution:` (the marker regex accepts both, so it still works).

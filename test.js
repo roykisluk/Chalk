@@ -181,6 +181,11 @@ assert.deepStrictEqual([a.meta.title.c, a.meta.hebrew.c, a.meta.questions.c], ["
 assert.ok(a.blocks.some((b) => b.t === "HorizontalRule"));
 a = shapeAst(note(), { fm: { chalk: "recitation", lang: "en", recitation: 3 }, name: "N", solutions: true, images: new Map() });
 assert.deepStrictEqual([a.meta.title.c, a.meta.hebrew.c, a.meta.lang], ["Recitation 3", false, undefined]);  // lang not passed to pandoc
+a = shapeAst(note(), { fm: { chalk: "recitation", recitation: 3 }, text: "שאלה", name: "N", solutions: true, images: new Map() });
+assert.strictEqual(a.meta.hebrew.c, true);                                                // Hebrew text → Hebrew
+a = shapeAst(note(), { fm: { chalk: "recitation", lang: "en" }, text: "שאלה", name: "N", solutions: true, images: new Map() });
+assert.strictEqual(a.meta.hebrew.c, false);                                               // lang: en wins
+assert.strictEqual(pasteSolution("---\nchalk: recitation\n---\n----\nq\n![](x.png)", 31, "![](x.png)").insert, "\n\nSolution:\n");
 
 // Slides: plain beamer for a later restyle — callouts → blocks, unnumbered math, images fit the slide, no questions
 const deck = () => ({ meta: {}, blocks: [
@@ -252,7 +257,7 @@ assert.deepStrictEqual(eq("$$x \\tag{A}$$\n\n$$y \\notag$$\n\n$$\\begin{gather} 
   "$$\\begin{equation*} z \\end{equation*}$$\n\n$$\\begin{aligned} p &= q \\\\ &= r \\end{aligned}$$"),
   [false, ["$$\\begin{gather} a \\\\ b \\notag \\\\ c \\end{gather}$$ (1), (2)", "$$\\begin{aligned} p &= q \\\\ &= r \\end{aligned}$$ (3)"]]);
 assert.deepStrictEqual(eq("שלום\n> [!solution]\n> $$\n> a = b\n> $$\n> $$= c$$\n>\n> $$d$$\n%% $$hidden$$ %%"),
-  [false, ["$$= c$$ (1)", "$$d$$ (2)"]]);                            // callout lines; ">" blank line; comments don't print
+  [true, ["$$= c$$ (1)", "$$d$$ (2)"]]);                            // callout lines; ">" blank line; comments don't print
 
 // Snippets: Chalk's file round-trips, and Latex Suite (which runs it as a JS module) reads the same list
 const sn = [{ trigger: ";lT", replacement: String.raw`\lambda_{T}^{uv}(\theta)`, options: "mA" },

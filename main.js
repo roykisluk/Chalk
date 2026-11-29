@@ -257,7 +257,7 @@ const PRESETS = {
 };
 const HEB = /[\u0590-\u05FF]/;
 const presetOf = (fm, body) => (PRESETS[fm.chalk] ? fm.chalk : HEB.test(body) ? "recitation" : "notes");
-const hebrewOf = (fm) => /^he/.test(fm.lang || "");   // English unless the note says lang: he
+const hebrewOf = (fm, text) => (fm.lang ? /^he/.test(fm.lang) : HEB.test(text));   // lang: he/en wins, else Hebrew text → Hebrew
 const SEPARATOR = /^ {0,3}(-{3,}|\*{3,}|_{3,})[ \t]*$/;
 
 // Obsidian-only markdown → what pandoc reads. Embeds become plain images with %-encoded targets (resolved later).
@@ -313,7 +313,7 @@ function countNumbers(tex) {
 // for each numbered $$ block. A run is what pandoc reads as one paragraph: only line breaks (and ">") between blocks.
 function equationNumbers(md) {
   const { fm } = noteMeta(md);
-  const preset = presetOf(fm, md), hebrew = hebrewOf(fm, preset), numbers = [];
+  const preset = presetOf(fm, md), hebrew = hebrewOf(fm, md), numbers = [];
   if (preset === "slides") return { hebrew, numbers };          // slides print math unnumbered
   md = md.replace(/%%[\s\S]*?%%/g, (c) => c.replace(/[^\n]/g, " "));   // comments don't print
   const ds = mathRanges(md).filter((m) => m.display);
@@ -408,7 +408,7 @@ function pasteSolution(md, pos, inserted) {
   });
   if (marks.some((i) => i > start && i < stop)) return null;
   const nl = md.indexOf("\n", pos + inserted.length), from = nl < 0 ? md.length : nl;
-  const insert = "\n\n" + (hebrewOf(fm, fm.chalk) ? "פתרון:" : "Solution:") + "\n";
+  const insert = "\n\n" + (hebrewOf(fm, md) ? "פתרון:" : "Solution:") + "\n";
   return { from, insert, cursor: from + insert.length };
 }
 
@@ -443,7 +443,7 @@ function blocks(bs, o) {
 // o: {fm, text (the note, for the default preset), name, solutions, images: Map(src → file name in the export folder, or null)}. Mutates and returns ast.
 function shapeAst(ast, o) {
   const fm = o.fm || {}, preset = presetOf(fm, o.text || "");
-  const hebrew = hebrewOf(fm, preset);
+  const hebrew = hebrewOf(fm, o.text || "");
   o = { ...o, hebrew, slides: preset === "slides" };
   each(ast.blocks, (n) => {
     if (n.t !== "Image" || !o.images.has(n.c[2][0])) return;
@@ -613,7 +613,7 @@ function eachLine(md, fmText, f) {
 function questionLabels(md) {
   const { fmText, fm } = noteMeta(md);
   if (!PRESETS[fm.chalk]?.questions) return [];
-  const hebrew = hebrewOf(fm, fm.chalk), out = [];
+  const hebrew = hebrewOf(fm, md), out = [];
   const q = (k) => (hebrew ? "שאלה " + k + ":" : "Question " + k + ".");
   let n = 0, part = 0, open = fm.chalk === "recitation";
   eachLine(md, fmText, (i, l, plain) => {
@@ -785,7 +785,7 @@ const solPlugin = ViewPlugin.fromClass(class {
   scan(view) {
     const doc = view.state.doc, text = doc.toString(), b = new RangeSetBuilder(), lines = solutionLines(text);
     const { fm } = noteMeta(text);
-    this.cls = "chalk-solution" + (lines.length && hebrewOf(fm, fm.chalk) ? " chalk-solution-he" : "");
+    this.cls = "chalk-solution" + (lines.length && hebrewOf(fm, text) ? " chalk-solution-he" : "");
     this.ranges = lines.map(([a, z]) => [doc.line(a + 1).from, doc.line(z + 1).to]);
     for (const [a, z] of lines) for (let i = a; i <= z; i++)
       b.add(doc.line(i + 1).from, doc.line(i + 1).from, Decoration.line({ class: this.cls + (i === a ? " chalk-solution-mark" : "") }));
@@ -966,7 +966,7 @@ class Chalk extends Plugin {
     this.addCommand({ id: "new-question", name: "New question", editorCallback: (editor) => {
       const line = editor.getCursor().line, text = editor.getLine(line);
       const rule = (text.trim() ? "\n" : "") + "\n----\n";     // blank line first, or "text\n----" is a heading
-      const md = editor.getValue(), { fm } = noteMeta(md), mark = hebrewOf(fm, presetOf(fm, md)) ? "פתרון:" : "Solution:";
+      const md = editor.getValue(), { fm } = noteMeta(md), mark = hebrewOf(fm, md) ? "פתרון:" : "Solution:";
       editor.replaceRange(rule + "\n\n" + mark + "\n", { line, ch: text.length });   // the answer starts below the marker
       editor.setCursor({ line: line + rule.split("\n").length - 1, ch: 0 });   // the line for the problem's screenshot
     } });

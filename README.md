@@ -82,9 +82,9 @@ From the terminal: `node dev/export.js note.md out.pdf [--no-solutions]`. To re-
 Chalk was built for Hebrew teaching notes, and right-to-left notes work throughout:
 
 - Math stays left-to-right in RTL lines, in the source and rendered, and `\text{…}` in Hebrew isn't letter-reversed.
-- Add `lang: he` to a note's front matter for Hebrew: questions read "שאלה N:", parts "א.", and the solution marker is
-  `פתרון:`. Without it, every note is English.
-- With `lang: he`, the PDF is set right-to-left in David CLM / Nachlieli CLM (the `culmus` fonts, in TeX Live), with the math LTR.
+- A note with Hebrew text is a Hebrew note, with no setting needed: questions read "שאלה N:", parts "א.", the
+  solution marker is `פתרון:`. Notes without Hebrew are English. `lang: he` or `lang: en` in the front matter overrides.
+- A Hebrew note's PDF is set right-to-left in David CLM / Nachlieli CLM (the `culmus` fonts, in TeX Live), with the math LTR.
 - In Excalidraw, a Hebrew label stays plain text, and **T** and **K** work on the Hebrew keyboard layout.
 - Slides are English only for now.
 
