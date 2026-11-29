@@ -7,6 +7,11 @@ Math-o-mir-style term picking for Roy's Obsidian vault (iCloud, `iCloud~md~obsid
   the whole equation (outer `{…}` stripped).
 - **Hebrew/RTL notes:** math stays left-to-right — in the source (CM6 bidi isolates) and rendered (`styles.css` +
   MathJax `mtextInheritFont`, so `\text{מחיר}` isn't letter-reversed).
+- **Derivations (v0.3):** Enter at the end of a `$$` block's last row wraps it in `aligned` (first time), puts `&` before
+  each row's first depth-0 relation and opens a new row pre-filled with `&`; Enter on that empty row ends the derivation
+  below the block. Shift+Enter stays a plain newline. Steps aside in `align`/`cases`/other envs (Latex Suite owns those).
+  Command **Merge into one derivation**: the run of `$$` blocks around the cursor (only blank lines between) → one
+  `aligned` block; refuses blocks with `\tag`/`\label` or gather/equation.
 
 ## Rules
 - Source of truth is this folder. `./install.sh` runs `node test.js` then copies `main.js` + `manifest.json` + `styles.css`
@@ -35,6 +40,13 @@ Throwaway profile + vault under `~/snap/obsidian/common/` (the snap can read it)
 with `node dev/cdp.mjs eval '…'` / `shot`. Profile needs `obsidian.json` listing the vault with `open: true`; vault
 `.obsidian/app.json` `{"rightToLeft": true}` for RTL. Settings opens as a second DevTools page — cdp.mjs picks `index.html`.
 Stop it by PID, never `pkill -f <pattern>` (matches your own shell).
+
+## Testing in real Obsidian (Mac)
+Only with Roy's OK (he gave it 2026-11-29 for v0.3): quit Obsidian, then `open -a Obsidian --args --remote-debugging-port=9333`
+opens his real vault with DevTools on, driven by the same `dev/cdp.mjs`. Work only in a throwaway note
+(`app.vault.create("Chalk test.md", …)`), delete it after, then `osascript -e 'quit app "Obsidian"'`. A synthetic
+`new KeyboardEvent("keydown", {key: "Enter", keyCode: 13, …})` on `cm.contentDOM` runs the CM6 keymaps (Chalk's and Latex
+Suite's), so key handling can be tested without real typing.
 
 ## Lesson log
 - 2026-11-12 — Built. No existing plugin among the 10,269 in obsidian-releases does click-to-insert
@@ -72,9 +84,25 @@ Stop it by PID, never `pkill -f <pattern>` (matches your own shell).
   `.obsidian/plugins/chalk/`. Export spike (pandoc 3.13 + MacTeX 2026 lualatex, `culmus` in TeX Live) builds both
   `solutions=true/false` with David CLM + Nachlieli CLM embedded; page 1 looks like the Linux result (RTL title, numbered
   `align`, framed solution boxes). Math fonts come out as CM Type 1, not Latin Modern OpenType — fine for now.
-  Roy's in-vault check of v0.2 on the Mac: pending.
 - 2026-11-29 — Chalk enabled and Math Pick disabled by editing `community-plugins.json` while Obsidian was closed (Roy
   OK'd it this once); old `plugins/math-pick/` deleted. The list also enables `numerals`, which has no plugin folder.
 - 2026-11-29 — What Roy finds clunky in Excalidraw: (1) math labels on graphs; (2) the colour/style panel doesn't close
   by itself; (3) the tools he wants are hidden behind the menu on the right, and the main toolbar holds ones he doesn't
   use. Not yet: drawing axes and curves, embed/export, speed.
+- 2026-11-29 — v0.3 derivations. Roy chose **real LaTeX in the note** (not display-only) so iOS and the PDF see it.
+  Latex Suite's Enter runs only in its `matrixShortcutsEnvNames` (exact names: `align`, `cases`… not `aligned`), so
+  Chalk's Enter (Prec.highest) steps aside in any block that isn't plain or Chalk's `aligned`. Last-row trap: a rule
+  that adds `&` only on Enter leaves the final row unaligned → each new row starts with `&`, and `alignRow` moves a
+  leading `&` to the first relation. Sweep over Roy's 9 notes (scratch only, never committed): 156 runs merged, 415
+  Enter edits, all rendered by MathJax 3.2 with zero errors. Found there: rows wrapped in an outer `{…}` hide their `=`
+  → `alignRow` unwraps with `wholeEquation`. Merge can join unrelated equations that sit with only blank lines between
+  them; it's user-triggered per run, so Cmd+Z is the answer.
+  v0.4 watch-out: the spike's `mathpick.lua` turns multi-line `$$` into `align` and adds its own `&`; it must leave
+  Chalk's `\begin{aligned}…&…` blocks alone or it will double-wrap.
+- 2026-11-29 — v0.3 + v0.2 verified in Roy's real vault on the Mac (Obsidian 1.15.1, Latex Suite 1.14.5), throwaway note,
+  keys sent as synthetic keydown events: `$$y = a + b|$$` + Enter → wrapped `aligned`, `y &= a + b \\` and a new `&` row;
+  typing `= c`, Enter, Enter on the empty row → block closed, cursor on a new line below; renders 2 rows, 0 `mjx-merror`;
+  one Cmd+Z undoes one Enter. Latex Suite still owns Enter inside `align` and `cases`; Shift+Enter is a plain newline;
+  Merge joined `$$a = b$$` + `$$= c$$` and stopped at a text line. Hebrew line: `0 < α < 1` reads LTR, `\text{מחיר}`
+  not reversed, every `mjx-container` computes `direction: ltr`; rendered Option+click on α → `x^\alpha`.
+  Not checked on the Mac: Source mode readability.
