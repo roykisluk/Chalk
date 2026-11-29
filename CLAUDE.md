@@ -243,3 +243,10 @@ Suite's), so key handling can be tested without real typing.
   math as text. Not checked: Excalidraw drawings in slides (same `embed` path as the PDF export), Hebrew.
   Defaults Roy may want changed: folder next to the note; images ignore a set width; image files are `img0.png`… by
   order, so a re-export can swap them under a restyled copy left in the same folder.
+- 2026-11-29 — Live demo of v0.2–v0.7 for Roy in his real Obsidian (CDP; `cdp.mjs click "x,y,1,alt"` now holds Option).
+  All features worked. Two traps, neither a Chalk bug: (1) `$  $` (space after the opening `$`) is not math in Obsidian,
+  so no snippet fires there — test inside `$x = $`. (2) **Latex Suite's auto Greek snippets fire inside a `;` trigger:**
+  typing `;mux` gave `;\mu x` (its `mu` → `\mu` ran first). Triggers whose letters contain `mu`, `pi`, `nu`, `xi`, `eta`…
+  can't be typed. Open: should *Save selection as snippet* warn about such triggers? (Roy's call.) Also: Escape, not
+  `.modal-close-button`, closes the Snippets table cleanly — the close button left one modal holding focus.
+
