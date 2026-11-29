@@ -6,7 +6,8 @@
 // Derivations: Enter at the end of a $$ block adds a row, lined up at "=" (aligned written for you);
 // Enter on the empty row ends it. Command "Merge into one derivation" joins a run of $$ blocks.
 // Export PDF: pandoc + lualatex, by the note's preset (front matter "chalk: recitation | problem-set | notes").
-const { Plugin, MarkdownView, Notice, Modal, Setting, SuggestModal, TFolder, normalizePath, loadMathJax } = require("obsidian");
+const { Plugin, MarkdownView, Notice, Modal, Setting, SuggestModal, TFolder, normalizePath, loadMathJax,
+  setIcon } = require("obsidian");
 const { EditorView, Decoration, ViewPlugin, Direction, keymap } = require("@codemirror/view");
 const { RangeSetBuilder, Prec } = require("@codemirror/state");
 
@@ -539,6 +540,26 @@ function snippetError(s) {
   return null;
 }
 
+// ---------- Excalidraw labels: what the T editor's text becomes (tested in test.js) ----------
+
+const LABEL = /^\\color\{(#[0-9a-fA-F]{6})\}\{([\s\S]*)\}$/;   // how Chalk stores a label: colour around the source
+
+// {text} for a plain label (any Hebrew: MathJax letter-reverses it), {tex} for a rendered one, null if empty.
+// Math mode drops spaces and slants words, so words of 3+ letters (or 2 lowercase) go upright in \text{} and a
+// space between two words stays a space. ponytail: skipped once the source has its own \text/\mathrm.
+function labelTex(src, color) {
+  const s = src.replace(/^\s*\$+|\$+\s*$/g, "").trim();
+  if (!s) return null;
+  if (HEB.test(s)) return { text: s };
+  const t = /\\(text|mathrm|operatorname)\b/.test(s) ? s : s
+    .replace(/(\\[A-Za-z]+)|[A-Za-z]{3,}|\b[a-z]{2}\b/g, (m, cmd) => (cmd ? m : "\\text{" + m + "}"))
+    .replace(/([A-Za-z0-9}])\s+(?=[A-Za-z0-9]|\\text\{)/g, (m, c, i, str) => (/\\[A-Za-z]+$/.test(str.slice(0, i + 1)) ? m : c + "\\ "));
+  return { tex: "\\color{" + color + "}{" + t + "}" };
+}
+
+// A stored label back to what the editor shows, with its colour.
+const labelSource = (tex) => { const m = LABEL.exec(tex); return m ? { src: m[2], color: m[1] } : { src: tex, color: null }; };
+
 // ---------- rendered math (MathJax 4 tags every output element with data-latex = its own LaTeX) ----------
 
 const SCRIPT = /^mjx-(msub|msup|msubsup|munder|mover|munderover)$/i;  // sub/superscripts and accents
@@ -693,6 +714,31 @@ class SnippetTable extends Modal {
   onClose() { this.contentEl.empty(); }
 }
 
+// ---------- Excalidraw: T = math label, Chalk strip (v0.6) ----------
+
+const INK = ["#1e1e1e", "#e03131", "#1971c2", "#2f9e44", "#6741d9", "#f08c00"];   // Roy's six stroke colours, by use
+const DASH = { solid: "", dashed: "6 4", dotted: "1.5 3" };                         // SVG dasharray for each button
+const AXES = { up: 360, right: 400 };       // median axis lengths in Roy's 36 drawings
+const LABEL_SCALE = 1.3;                    // MathJax size next to Excalifont 20 (checked by eye)
+const svgIcon = (inner) => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" ' +
+  'stroke-width="2" stroke-linecap="round">' + inner + "</svg>";
+
+// An Obsidian markdown editor outside a note, so Latex Suite's snippets run in it. Obsidian has no public API for
+// this; it's the embed trick other plugins use. ponytail: internal API; if it breaks, T falls back to plain text.
+let MarkdownEditor;
+function markdownEditor(app, el) {
+  if (!MarkdownEditor) {
+    const tmp = app.embedRegistry.embedByExtension.md({ app, containerEl: createDiv(), state: {} }, null, "");
+    tmp.editable = true; tmp.showEditor();
+    MarkdownEditor = Object.getPrototypeOf(Object.getPrototypeOf(tmp.editMode)).constructor;
+    tmp.unload();
+  }
+  const owner = { app, onMarkdownScroll() {}, getMode: () => "source", file: null };
+  const ed = new MarkdownEditor(app, el, owner);
+  owner.editMode = ed; owner.editor = ed.editor;
+  return ed;
+}
+
 // ---------- Obsidian glue ----------
 
 class Chalk extends Plugin {
@@ -747,6 +793,205 @@ class Chalk extends Plugin {
       if (path) new SnippetTable(this, path).open();
     } });
     this.app.workspace.onLayoutReady(() => this.hebrewText());
+
+    // Excalidraw: T, then a click → label editor there; double-click a label → edit it; the strip at the bottom.
+    this.armed = null;
+    this.registerDomEvent(window, "keydown", (e) => this.drawKey(e), opts);
+    this.registerDomEvent(window, "pointerdown", (e) => this.drawDown(e), opts);
+    this.registerDomEvent(window, "dblclick", (e) => this.drawDouble(e), opts);
+    const sync = () => setTimeout(() => { const v = this.drawView(); if (v) this.syncStrip(v); });
+    this.registerDomEvent(window, "pointerup", (e) => { this.drawUp(e); sync(); }, opts);
+    this.registerDomEvent(window, "keyup", sync, opts);
+    const strips = () => this.app.workspace.getLeavesOfType("excalidraw").forEach((l) => this.strip(l.view));
+    this.registerEvent(this.app.workspace.on("layout-change", strips));
+    this.registerEvent(this.app.workspace.on("active-leaf-change", strips));
+    this.app.workspace.onLayoutReady(strips);
+    this.register(() => { this.disarm(); document.querySelectorAll(".chalk-strip, .chalk-label").forEach((el) => el.remove()); });
+  }
+
+  // ----- Excalidraw -----
+
+  drawView() {
+    const v = this.app.workspace.activeLeaf?.view;
+    return v?.getViewType?.() === "excalidraw" && v.excalidrawAPI ? v : null;
+  }
+
+  toScene(view, x, y) {
+    const s = view.excalidrawAPI.getAppState();
+    return { x: (x - s.offsetLeft) / s.zoom.value - s.scrollX, y: (y - s.offsetTop) / s.zoom.value - s.scrollY };
+  }
+
+  toScreen(view, x, y) {
+    const s = view.excalidrawAPI.getAppState();
+    return { x: (x + s.scrollX) * s.zoom.value + s.offsetLeft, y: (y + s.scrollY) * s.zoom.value + s.offsetTop };
+  }
+
+  arm(view, kind) {
+    this.disarm();
+    this.armed = { view, kind };
+    view.contentEl.addClass("chalk-armed");
+    this.syncStrip(view);
+  }
+
+  disarm() {
+    if (!this.armed) return;
+    this.armed.view.contentEl.removeClass("chalk-armed");
+    this.syncStrip(this.armed.view);
+    this.armed = null;
+  }
+
+  // T (by key position, so it works on the Hebrew layout too) arms the label editor; Excalidraw's text tool is the toolbar's A.
+  drawKey(e) {
+    if (e.key === "Escape" && this.armed) return this.disarm();
+    if (e.code !== "KeyT" || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat) return;
+    if (e.target.closest?.("input, textarea, [contenteditable='true']") || document.querySelector(".modal-container")) return;
+    const view = this.drawView();
+    if (!view) return;
+    this.stop(e);
+    this.arm(view, "label");
+  }
+
+  drawDown(e) {
+    const a = this.armed;
+    if (!a || e.target.closest?.(".chalk-strip")) return;
+    this.disarm();
+    if (e.button !== 0 || e.target.tagName !== "CANVAS" || !a.view.contentEl.contains(e.target)) return;
+    this.stop(e);
+    this.placing = a;            // acts on release: opening the editor now loses focus to the rest of the click
+  }
+
+  drawUp(e) {
+    const a = this.placing;
+    if (!a) return;
+    this.placing = null;
+    this.stop(e); this.swallowClick = true;
+    const p = this.toScene(a.view, e.clientX, e.clientY);
+    if (a.kind === "axes") this.axes(a.view, p);
+    else this.labelEditor(a.view, e.clientX, e.clientY, p, "", null, null);
+  }
+
+  // Double-click a LaTeX label (Chalk's or Excalidraw's own) → Chalk's editor with its source.
+  drawDouble(e) {
+    const view = this.drawView();
+    if (!view || e.target.tagName !== "CANVAS" || !view.contentEl.contains(e.target)) return;
+    const p = this.toScene(view, e.clientX, e.clientY);
+    const el = view.excalidrawAPI.getSceneElements().filter((x) => x.type === "image" &&
+      p.x >= x.x && p.x <= x.x + x.width && p.y >= x.y && p.y <= x.y + x.height).pop();
+    const eq = el && view.excalidrawData?.getEquation?.(el.fileId);
+    if (!eq) return;
+    this.stop(e);
+    const { src, color } = labelSource(eq.latex), at = this.toScreen(view, el.x, el.y);
+    this.labelEditor(view, at.x, at.y, { x: el.x, y: el.y }, src, color, el);
+  }
+
+  // A small markdown editor at (x, y) on screen holding $src$ (Latex Suite previews it). Enter or a click elsewhere
+  // places the label at scene point `at` (replacing `old`); Esc cancels.
+  labelEditor(view, x, y, at, src, color, old) {
+    color = color || view.excalidrawAPI.getAppState().currentItemStrokeColor;
+    const box = document.body.createDiv({ cls: "chalk-label" });
+    box.style.left = x + "px"; box.style.top = y + "px";
+    let ed;
+    try { ed = markdownEditor(this.app, box.createDiv()); } catch (err) {
+      box.remove(); console.error("Chalk: label editor", err);
+      new Notice("Chalk: couldn't open the label editor, so T is Excalidraw's text tool for now.");
+      return view.excalidrawAPI.setActiveTool({ type: "text" });
+    }
+    let open = true;
+    const close = (keep) => {
+      if (!open) return;
+      open = false;
+      const text = ed.editor.getValue();
+      window.removeEventListener("pointerdown", outside, true);
+      ed.destroy(); box.remove();
+      if (keep) this.placeLabel(view, at, text, color, old, x, y);
+    };
+    const outside = (e) => { if (!box.contains(e.target)) close(true); };
+    window.addEventListener("pointerdown", outside, true);
+    box.addEventListener("keydown", (e) => {
+      if (e.key === "Enter" && !e.shiftKey && !e.isComposing) { this.stop(e); close(true); }
+      else if (e.key === "Escape") { this.stop(e); close(false); }
+    }, true);
+    box.addEventListener("keydown", (e) => e.stopPropagation());   // Excalidraw's shortcuts stay out of the editor
+    ed.set("$" + src + "$", true);
+    ed.editor.setCursor({ line: 0, ch: src.length + 1 });
+    ed.editor.focus();
+  }
+
+  async placeLabel(view, at, src, color, old, x, y) {
+    const r = labelTex(src, color);
+    if (!r) return;
+    if (r.tex && !this.app.plugins.plugins["excalidraw-extras"])
+      return new Notice("Chalk: math labels need the Excalidraw Extras plugin (Settings → Community plugins).", 10000);
+    const ea = window.ExcalidrawAutomate.getAPI(view), st = view.excalidrawAPI.getAppState();
+    try {
+      Object.assign(ea.style, { strokeColor: color, fontFamily: st.currentItemFontFamily, fontSize: st.currentItemFontSize });
+      if (r.text) ea.addText(at.x, at.y, r.text);
+      else await ea.addLaTex(at.x, at.y, r.tex, LABEL_SCALE, LABEL_SCALE, { throwOnError: true });
+      await ea.addElementsToView(false, false, true);   // save=false, as Excalidraw's own LaTeX insert (true leaves a placeholder)
+      if (old) ea.deleteViewElements([old]);
+    } catch (err) {
+      new Notice("Chalk: " + (err.message || "MathJax couldn't read that LaTeX."), 8000);
+      if (x != null) this.labelEditor(view, x, y, at, src.replace(/^\s*\$+|\$+\s*$/g, ""), color, old);   // back, to fix it
+    } finally { ea.destroy(); }
+  }
+
+  // Two axes from the clicked origin, P and Q at their ends, as Roy draws them.
+  async axes(view, p) {
+    const ea = window.ExcalidrawAutomate.getAPI(view);
+    try {
+      Object.assign(ea.style, { strokeColor: INK[0], strokeWidth: 2, strokeStyle: "solid",
+        roughness: view.excalidrawAPI.getAppState().currentItemRoughness });
+      ea.addLine([[p.x, p.y - AXES.up], [p.x, p.y]]);
+      ea.addLine([[p.x, p.y], [p.x + AXES.right, p.y]]);
+      await ea.addLaTex(p.x - 28, p.y - AXES.up - 12, labelTex("P", INK[0]).tex, LABEL_SCALE, LABEL_SCALE);
+      await ea.addLaTex(p.x + AXES.right + 8, p.y - 10, labelTex("Q", INK[0]).tex, LABEL_SCALE, LABEL_SCALE);
+      await ea.addElementsToView(false, false, true);
+    } finally { ea.destroy(); }
+  }
+
+  // Colour or dash for the next stroke and for what's selected. LaTeX labels are redrawn in the new colour.
+  async style(view, props) {
+    const api = view.excalidrawAPI, eqOf = (e) => e.type === "image" && view.excalidrawData?.getEquation?.(e.fileId);
+    api.updateScene({ appState: props.strokeColor ? { currentItemStrokeColor: props.strokeColor } : { currentItemStrokeStyle: props.strokeStyle } });
+    const ea = window.ExcalidrawAutomate.getAPI(view), sel = ea.getViewSelectedElements();
+    try {
+      const shapes = sel.filter((e) => !eqOf(e));
+      if (shapes.length) {
+        ea.copyViewElementsToEAforEditing(shapes);
+        ea.getElements().forEach((e) => Object.assign(e, props));
+        await ea.addElementsToView(false, false);
+      }
+    } finally { ea.destroy(); }
+    if (props.strokeColor) for (const e of sel.filter(eqOf))
+      await this.placeLabel(view, { x: e.x, y: e.y }, labelSource(eqOf(e).latex).src, props.strokeColor, e);
+    this.syncStrip(view);
+  }
+
+  strip(view) {
+    if (!view?.containerEl || view.containerEl.querySelector(":scope > .chalk-strip")) return;
+    const bar = view.containerEl.createDiv({ cls: "chalk-strip" });   // not contentEl: Excalidraw empties that on load
+    const btn = (label, data, run) => {
+      const b = bar.createEl("button", { attr: { "aria-label": label } });
+      Object.assign(b.dataset, data);
+      b.onclick = () => run(b);
+      return b;
+    };
+    for (const c of INK) btn(c, { ink: c }, () => this.style(view, { strokeColor: c })).style.setProperty("--chalk-ink", c);
+    for (const [s, dash] of Object.entries(DASH))
+      btn(s, { dash: s }, () => this.style(view, { strokeStyle: s })).innerHTML =
+        svgIcon('<line x1="3" y1="12" x2="21" y2="12" stroke-dasharray="' + dash + '"/>');
+    setIcon(btn("Laser pointer (K)", { tool: "laser" }, () => view.excalidrawAPI.setActiveTool({ type: "laser" })), "wand");
+    btn("Axes: click where the origin goes", { arm: "axes" }, () => this.arm(view, "axes")).innerHTML =
+      svgIcon('<polyline points="5 3 5 19 21 19"/>');
+    this.syncStrip(view);
+  }
+
+  syncStrip(view) {
+    const bar = view.containerEl.querySelector(":scope > .chalk-strip"), st = view.excalidrawAPI?.getAppState?.();
+    if (!bar || !st) return;
+    for (const b of bar.children) b.toggleClass("is-active", b.dataset.ink === st.currentItemStrokeColor ||
+      b.dataset.dash === st.currentItemStrokeStyle || b.dataset.tool === st.activeTool.type ||
+      (!!b.dataset.arm && this.armed?.view === view && this.armed.kind === b.dataset.arm));
   }
 
   // Chalk's snippet file in the folder Latex Suite loads snippets from; the first time, Roy OKs moving there. null = no.
@@ -941,3 +1186,5 @@ module.exports.readSnippets = readSnippets;
 module.exports.snippetFile = snippetFile;
 module.exports.putSnippet = putSnippet;
 module.exports.snippetError = snippetError;
+module.exports.labelTex = labelTex;
+module.exports.labelSource = labelSource;

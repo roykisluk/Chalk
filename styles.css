@@ -41,3 +41,63 @@ mjx-container {
 }
 .cm-line[data-chalk-eq-side="left"]::after { float: left; }
 .is-live-preview .cm-line[data-chalk-eq]::after { display: none; }  /* the widget below shows it */
+
+/* Excalidraw (v0.6). Tools Roy never used in 36 drawings; their keys (R D O N) still work. */
+.excalidraw .App-toolbar :is([data-testid="toolbar-rectangle"], [data-testid="toolbar-diamond"],
+	[data-testid="toolbar-ellipse"], [data-testid="toolbar-stickynote"]),
+.excalidraw .App-toolbar .dropdown-menu-event-wrapper:has(> [title="Image & Files"]) {
+	display: none !important;
+}
+
+/* The strip: Roy's colours and dashes, laser, axes. One click, no style panel. */
+.chalk-strip {
+	position: absolute;
+	left: 12px;
+	top: 50%;
+	transform: translateY(-50%);
+	z-index: 5;
+	display: flex;
+	flex-direction: column;
+	gap: 2px;
+	padding: 4px;
+	border-radius: 8px;
+	background: var(--background-primary);
+	box-shadow: var(--shadow-s);
+}
+.chalk-strip button {
+	width: 30px;
+	height: 30px;
+	padding: 0;
+	box-shadow: none;
+	background: transparent;
+	display: flex;
+	align-items: center;
+	justify-content: center;
+}
+.chalk-strip button.is-active { background: var(--interactive-accent); color: var(--text-on-accent); }
+.chalk-strip button[data-ink]::before {
+	content: "";
+	width: 18px;
+	height: 18px;
+	border-radius: 4px;
+	background: var(--chalk-ink);
+	box-shadow: 0 0 0 1px var(--text-faint);   /* black stays visible on a dark strip */
+}
+.chalk-strip button[data-dash="solid"], .chalk-strip button[data-tool] { margin-top: 8px; }
+
+/* After T or the axes button: the next click on the canvas places it. */
+.chalk-armed canvas { cursor: crosshair !important; }
+
+/* The label editor (T), at the click. */
+.chalk-label {
+	position: fixed;
+	z-index: var(--layer-popover);
+	min-width: 220px;
+	max-width: 420px;
+	padding: 4px 8px;
+	border-radius: 8px;
+	background: var(--background-primary);
+	border: 1px solid var(--interactive-accent);
+	box-shadow: var(--shadow-l);
+}
+.chalk-label .cm-gutters { display: none; }

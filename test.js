@@ -3,7 +3,7 @@ require("./dev/stub.js");
 const assert = require("assert");
 const { pickTerm, mathRanges, wholeEquation, renderedTerm, alignRow, rowsOf, enterEdit, mergeEdit,
   exportText, displayTex, shapeAst, questionLabels, equationNumbers,
-  readSnippets, snippetFile, putSnippet, snippetError } = require("./main.js");
+  readSnippets, snippetFile, putSnippet, snippetError, labelTex, labelSource } = require("./main.js");
 
 // click at the first occurrence of `at` (offset k inside it)
 const pick = (s, at, k = 0) => pickTerm(s, s.indexOf(at) + k);
@@ -192,5 +192,19 @@ assert.match(snippetError({ trigger: ";", replacement: "x", options: "mA" }), /r
 assert.strictEqual(snippetError({ trigger: ";a", replacement: "x", options: "mA" }), null);
 assert.match(snippetError({ trigger: "(a", replacement: "x", options: "rmA" }), /^Regex trigger/);
 assert.strictEqual(snippetError({ trigger: "(a)", replacement: "x", options: "rmA" }), null);
+
+// Excalidraw labels (T): math rendered, Hebrew plain, words upright, colour around it and back
+const RED = "#e03131", L = (s) => labelTex(s, RED);
+assert.deepStrictEqual(L("$Q_m = 33$"), { tex: "\\color{#e03131}{Q_m = 33}" });
+assert.deepStrictEqual(L("$\\theta x_{1} $"), { tex: "\\color{#e03131}{\\theta x_{1}}" });          // a command's separating space stays
+assert.deepStrictEqual(L("$AC of 1 firm$"), { tex: "\\color{#e03131}{AC\\ \\text{of}\\ 1\\ \\text{firm}}" });
+assert.deepStrictEqual(L("Cost"), { tex: "\\color{#e03131}{\\text{Cost}}" });
+assert.deepStrictEqual(L("$MC=w$"), { tex: "\\color{#e03131}{MC=w}" });
+assert.deepStrictEqual(L("$\\text{AC of} q$"), { tex: "\\color{#e03131}{\\text{AC of} q}" });      // own \text: left alone
+assert.deepStrictEqual(L("$פ׳ ביקוש$"), { text: "פ׳ ביקוש" });
+assert.deepStrictEqual(L("$MR מצרפי$"), { text: "MR מצרפי" });
+assert.strictEqual(L("$$"), null);
+assert.deepStrictEqual(labelSource(L("$Q_m$").tex), { src: "Q_m", color: RED });
+assert.deepStrictEqual(labelSource("e=mc^2"), { src: "e=mc^2", color: null });                    // a formula Chalk didn't make
 
 console.log("all passed");

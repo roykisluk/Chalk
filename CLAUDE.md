@@ -32,6 +32,14 @@ Math-o-mir-style term picking for Roy's Obsidian vault (iCloud, `iCloud~md~obsid
   Suite loads; the first use asks Roy, copies Latex Suite's settings snippets to `Snippets/latex-suite.js` and switches
   Latex Suite to that folder through its own `saveSettings` (its settings copy stays). Chalk never writes Latex Suite's
   `data.json` and only edits its own file; Latex Suite reloads the folder ~3 s after a change.
+- **Excalidraw (v0.6):** in a drawing, **T** (key position, so the Hebrew layout works) then a click opens a small
+  Obsidian markdown editor there holding `$|$`: Latex Suite's snippets run in it and show its preview. Enter or a click
+  elsewhere places the label (`labelTex`): math → a LaTeX image via `ea.addLaTex` (needs the **Excalidraw Extras**
+  plugin, installed 2026-11-29), `\color{#rrggbb}{…}` in the current stroke colour, scale 1.3; any Hebrew → plain text.
+  Esc cancels. Double-click a LaTeX label → the same editor with its source. The toolbar's A is still Excalidraw's text.
+  A vertical **strip** on the left edge: Roy's 6 colours, solid/dashed/dotted (set the next stroke and the selection;
+  labels are redrawn in the new colour), laser, axes (click = origin, 360 up × 400 right, P/Q labels). Tools Roy never
+  used (rectangle, diamond, ellipse, image, sticky note) are hidden by CSS; their keys still work.
 
 ## Rules
 - Source of truth is this folder. `./install.sh` runs `node test.js` then copies `main.js` + `manifest.json` + `styles.css`
@@ -177,4 +185,28 @@ Suite's), so key handling can be tested without real typing.
   `data.json` restored from a scratch backup (saving through Latex Suite adds 20 default keys; none of Roy's changed).
   The table lists only Chalk's own snippets: the copied defaults have comments, regex literals and a function, which
   don't round-trip.
-
+- 2026-11-29 — v0.6 Excalidraw. Roy's 36 drawings (scratch scan, nothing committed): 225 lines, 197 text labels, 56
+  freedraw, 4 arrows, nothing else; 173 lines dashed/dotted; 6 colours; math typed as plain text ("theta1", "Qm=33").
+  Roy's three complaints → T = math label with his snippets (his idea), the strip (style panel = tray mode's 🎨 popover,
+  open until clicked again), hidden tools + laser/axes buttons (his picks). Problems hit, each fixed:
+  (1) LaTeX in Excalidraw moved to the **Excalidraw Extras** plugin in 2.24; Obsidian's own MathJax is CHTML-only (no
+  `tex2svg`), so there's no SVG without Extras. Installed with Roy's OK via `app.plugins.installPlugin` + `enablePluginAndSave`.
+  Without Extras a drawing's labels don't render at all (checked) — iOS needs it enabled too (synced; not checked on iOS).
+  (2) `\color[HTML]{E03131}` → merror in Extras' MathJax; `\color{#e03131}{…}` works.
+  (3) Hebrew inside `\text{}` comes out letter-reversed in Extras' MathJax (our `mtextInheritFont` fix is Obsidian's
+  MathJax only) → Hebrew labels stay Excalidraw text.
+  (4) `ea.addElementsToView(false, true)` (save=true) left grey placeholders until the file was reopened; Excalidraw's own
+  insert uses `(…, false, false, true)` → same here.
+  (5) The label editor opened on pointerdown lost focus to the rest of the click → act on pointerup, swallow the click.
+  (6) The strip in `view.contentEl` vanished after a restart: Excalidraw empties contentEl when it loads a file → strip
+  lives in `view.containerEl`. Centred at the bottom it sat under the zoom island on a narrow pane → vertical, left edge.
+  (7) Latex Suite already pops a live preview over the label editor, so Chalk's own preview row was dropped.
+  Dead end: Excalidraw's "Markdown image" renders math through Obsidian's MathJax, but each label opens a sidebar
+  editor and makes a ~700 KB SVG. Test trap: removing a `.modal-container` by hand leaves its focus-trap scope on
+  Obsidian's keymap, which then blurs every focus elsewhere (looked like a Chalk bug) — close modals, or restart.
+  Verified in Roy's real Obsidian (throwaway drawing, deleted after): T + click + `@aMC=w_1` → `\alpha MC=w_{1 }`, Enter
+  places it; double-click edits in place; red swatch recolours a selected label; Hebrew layout's T (code KeyT) → "צרכן 1"
+  as red text; axes; Esc; laser; dashed on a really-clicked line. The embed editor is an internal-API trick (`ponytail:`);
+  if it breaks, T falls back to Excalidraw's text tool with a Notice.
+  Defaults Roy may want changed: labels 1.3× (by eye); axes black, 360×400 (median of his); labels keep the font
+  of the drawing's current text settings; recolouring a label redraws it (new image).
