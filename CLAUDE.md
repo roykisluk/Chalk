@@ -73,3 +73,8 @@ Stop it by PID, never `pkill -f <pattern>` (matches your own shell).
   `solutions=true/false` with David CLM + Nachlieli CLM embedded; page 1 looks like the Linux result (RTL title, numbered
   `align`, framed solution boxes). Math fonts come out as CM Type 1, not Latin Modern OpenType — fine for now.
   Roy's in-vault check of v0.2 on the Mac: pending.
+- 2026-11-29 — Chalk enabled and Math Pick disabled by editing `community-plugins.json` while Obsidian was closed (Roy
+  OK'd it this once); old `plugins/math-pick/` deleted. The list also enables `numerals`, which has no plugin folder.
+- 2026-11-29 — What Roy finds clunky in Excalidraw: (1) math labels on graphs; (2) the colour/style panel doesn't close
+  by itself; (3) the tools he wants are hidden behind the menu on the right, and the main toolbar holds ones he doesn't
+  use. Not yet: drawing axes and curves, embed/export, speed.
