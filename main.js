@@ -79,7 +79,7 @@ function readTerm(s, i) {
     else break;
   }
   // ponytail: "(...)" right after a symbol counts as a function argument only if it holds no
-  // + - = < > , — so V_{u}(a) is one term but p_{T}(\rho+\lambda_{s}) is not. Ambiguous by nature.
+  // + - = < > , — so W_{h}(k) is one term but q_{A}(\delta+\mu_{n}) is not. Ambiguous by nature.
   if (callable && s[j] === "(") {
     const k = close(s, j, "(", ")");
     if (!/[+\-=<>,]/.test(s.slice(j + 1, k - 1))) { inner.push([j + 1, k - 1]); j = k; }

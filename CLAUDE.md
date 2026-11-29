@@ -32,7 +32,7 @@ function-call args) are recursed into, so clicking a bracket gives the whole gro
 MathJax 4 (Obsidian ≥1.15 ships 4.1.3) tags every output element with `data-latex` = its own LaTeX. From the clicked
 glyph take the nearest `[data-latex]`, climb to the outermost sub/superscript/accent ancestor (scripts belong to the
 term), a `\left`/`\right` fence gives its group, an operator or table/row gives null → whole equation.
-Known difference from pickTerm: `V_u(a)` rendered gives `V_u` (MathJax has no node for the call).
+Known difference from pickTerm: `W_h(k)` rendered gives `W_h` (MathJax has no node for the call).
 
 ## Testing in real Obsidian (Linux, no window)
 Throwaway profile + vault under `~/snap/obsidian/common/` (the snap can read it), copy the plugin in, then
@@ -52,7 +52,7 @@ Suite's), so key handling can be tested without real typing.
 - 2026-11-12 — Built. No existing plugin among the 10,269 in obsidian-releases does click-to-insert
   (searched descriptions for latex/mathjax + click/insert/copy/macro). Parser tested (node test.js + a sweep over
   every position of "Two-sector model notes.md": 87 blocks, 7645 clicks, no crash).
-- 2026-11-12 — Design choice: clicking inside a function argument (`S_T(\underline{R_T})`) picks the argument,
+- 2026-11-12 — Design choice: clicking inside a function argument (`G_A(\underline{Z_A})`) picks the argument,
   not the whole call; click the symbol or the `(` to get the whole call.
 - 2026-11-12 — Roy verified in Obsidian: Option+click rendered equation, Option+click raw term, Option+drag,
   cursor stays put — all work. Repo: github.com/roykisluk/MathPick (public since; was private; renamed Chalk 2026-11-29).
@@ -99,6 +99,8 @@ Suite's), so key handling can be tested without real typing.
   them; it's user-triggered per run, so Cmd+Z is the answer.
   v0.4 watch-out: the spike's `mathpick.lua` turns multi-line `$$` into `align` and adds its own `&`; it must leave
   Chalk's `\begin{aligned}…&…` blocks alone or it will double-wrap.
+- 2026-11-29 — Test fixtures and code comments had equations copied from "Two-sector model notes" (since the first
+  commit, when the repo was private). Swapped for made-up ones with the same structure (Roy). Old commits still hold them.
 - 2026-11-29 — v0.3 + v0.2 verified in Roy's real vault on the Mac (Obsidian 1.15.1, Latex Suite 1.14.5), throwaway note,
   keys sent as synthetic keydown events: `$$y = a + b|$$` + Enter → wrapped `aligned`, `y &= a + b \\` and a new `&` row;
   typing `= c`, Enter, Enter on the empty row → block closed, cursor on a new line below; renders 2 rows, 0 `mjx-merror`;
