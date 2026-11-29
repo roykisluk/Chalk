@@ -862,7 +862,8 @@ class Chalk extends Plugin {
     this.addCommand({ id: "new-question", name: "New question", editorCallback: (editor) => {
       const line = editor.getCursor().line, text = editor.getLine(line);
       const rule = (text.trim() ? "\n" : "") + "\n----\n";     // blank line first, or "text\n----" is a heading
-      editor.replaceRange(rule + "\n\nא. ", { line, ch: text.length });
+      const md = editor.getValue(), { fm } = noteMeta(md), box = hebrewOf(fm, presetOf(fm, md)) ? "פתרון" : "Solution";
+      editor.replaceRange(rule + "\n\n> [!solution] " + box + "\n> ", { line, ch: text.length });   // the answer's box
       editor.setCursor({ line: line + rule.split("\n").length - 1, ch: 0 });   // the line for the problem's screenshot
     } });
     this.addCommand({ id: "save-snippet", name: "Save selection as snippet", editorCallback: async (editor) => {

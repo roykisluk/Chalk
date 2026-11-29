@@ -27,7 +27,8 @@ Math-o-mir-style term picking for Roy's Obsidian vault (iCloud, `iCloud~md~obsid
   recitation: `----` starts the next question ("שאלה N:"), title "פתרון תרגול N", "א." at a line start is bold;
   problem-set: `#` = question, `##` = part (א.); notes: English article. `> [!solution]` / `> [!reminder]` / other
   callouts → framed boxes. No `chalk:` key: Hebrew notes export as recitation, others as notes; the editor's
-  "שאלה N:" labels show only when the key is set. Command *New question* inserts `----` and a line for the screenshot.
+  "שאלה N:" labels show only when the key is set. Command *New question* inserts `----`, a line for the screenshot (cursor there) and an empty
+  `> [!solution] פתרון` box ("Solution" in English notes) — Roy chose this over typing the box or a `;sol` snippet.
 - **Equation numbers (v0.5):** in notes with a `chalk:` key, each rendered `$$` block that the PDF numbers shows "(N)"
   beside it (left in Hebrew notes, as in the PDF). `equationNumbers` reuses the export's `displayParts`, so editor and
   PDF can't drift: a run = one pandoc paragraph (blank line or text ends it), one number on its last block.
