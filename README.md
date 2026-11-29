@@ -13,7 +13,7 @@ labels. Desktop only. Right-to-left (Hebrew) notes are supported too: see [RTL s
 | **Enter** at the end of a `$$` block | The block becomes `aligned`, with `&` before the first relation, and a new `&` row opens. **Enter** on that empty row ends the derivation. **Shift+Enter** is a plain newline. |
 | ⌘P **Merge into one derivation** | The `$$` blocks around the cursor (only blank lines between them) become one `aligned` block. |
 | A new note | It is named by date: `DD-MM-YY`, then `_2`, `_3`. |
-| ⌘P **Set note preset** | Adds front matter `chalk: recitation \| problem-set \| notes \| slides`. Recitation and problem-set notes need `lang: en` for English (see [RTL support](#rtl-support)). |
+| ⌘P **Set note preset** | Adds front matter `chalk: recitation \| problem-set \| notes \| slides`. |
 | `----` (recitation) | Starts the next question ("Question N."). In problem-set notes, `#` is a question and `##` a part. |
 | ⌘P **New question** | Inserts `----`, a line for the screenshot, and `Solution:`. |
 | A `Solution:` line | The solution runs to the next `----` or heading. It is tinted in the editor, framed in the PDF, and left out of the PDF without solutions. `> [!solution]` also works. |
@@ -82,10 +82,9 @@ From the terminal: `node dev/export.js note.md out.pdf [--no-solutions]`. To re-
 Chalk was built for Hebrew teaching notes, and right-to-left notes work throughout:
 
 - Math stays left-to-right in RTL lines, in the source and rendered, and `\text{…}` in Hebrew isn't letter-reversed.
-- Recitation and problem-set notes are Hebrew by default: questions read "שאלה N:", parts "א.", and the solution marker
-  is `פתרון:`. Add `lang: en` to the front matter for English. A note without a `chalk:` key exports as a recitation
-  if it contains Hebrew, and as English notes otherwise.
-- The PDF is set right-to-left in David CLM / Nachlieli CLM (the `culmus` fonts, in TeX Live), with the math LTR.
+- Add `lang: he` to a note's front matter for Hebrew: questions read "שאלה N:", parts "א.", and the solution marker is
+  `פתרון:`. Without it, every note is English.
+- With `lang: he`, the PDF is set right-to-left in David CLM / Nachlieli CLM (the `culmus` fonts, in TeX Live), with the math LTR.
 - In Excalidraw, a Hebrew label stays plain text, and **T** and **K** work on the Hebrew keyboard layout.
 - Slides are English only for now.
 

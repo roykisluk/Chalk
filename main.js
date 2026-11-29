@@ -250,14 +250,14 @@ function wholeEquation(tex) {
 
 // Presets (front matter "chalk: …"): the keys "Set note preset" adds, and whether the note is Hebrew by default.
 const PRESETS = {
-  recitation: { keys: ["course", "recitation", "date"], hebrew: true, questions: true, desc: "---- starts the next question (Hebrew handout)" },
-  "problem-set": { keys: ["title", "course", "date"], hebrew: true, questions: true, desc: "# is a question, ## a part; > [!solution] boxes" },
-  notes: { keys: ["title", "author", "date"], hebrew: false, desc: "English article, numbered sections" },
-  slides: { keys: ["title", "author", "date"], hebrew: false, desc: "## is a slide, ---- an untitled one, a \". . .\" line pauses (beamer)" },
+  recitation: { keys: ["course", "recitation", "date"], questions: true, desc: "---- starts the next question" },
+  "problem-set": { keys: ["title", "course", "date"], questions: true, desc: "# is a question, ## a part; > [!solution] boxes" },
+  notes: { keys: ["title", "author", "date"], desc: "Article, numbered sections" },
+  slides: { keys: ["title", "author", "date"], desc: "## is a slide, ---- an untitled one, a \". . .\" line pauses (beamer)" },
 };
 const HEB = /[\u0590-\u05FF]/;
 const presetOf = (fm, body) => (PRESETS[fm.chalk] ? fm.chalk : HEB.test(body) ? "recitation" : "notes");
-const hebrewOf = (fm, preset) => (fm.lang ? /^he/.test(fm.lang) : PRESETS[preset].hebrew);
+const hebrewOf = (fm) => /^he/.test(fm.lang || "");   // English unless the note says lang: he
 const SEPARATOR = /^ {0,3}(-{3,}|\*{3,}|_{3,})[ \t]*$/;
 
 // Obsidian-only markdown → what pandoc reads. Embeds become plain images with %-encoded targets (resolved later).

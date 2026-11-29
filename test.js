@@ -163,7 +163,7 @@ const note = () => ({ meta: {}, blocks: [
   { t: "HorizontalRule" }, { t: "HorizontalRule" },
   { t: "BlockQuote", c: [{ t: "Para", c: [S("[!solution]"), { t: "Space" }, S("Full"), BR, S("body")] }] },
   { t: "Para", c: [{ t: "Image", c: [["", [], []], [], ["gone.png", ""]] }] }] });
-const fm = { chalk: "recitation", recitation: 4, course: "Micro" };
+const fm = { chalk: "recitation", lang: "he", recitation: 4, course: "Micro" };
 let a = shapeAst(note(), { fm, name: "T4", solutions: true, images: new Map([["gone.png", null]]) });
 assert.deepStrictEqual(a.blocks.map((b) => b.t === "RawBlock" ? b.c[1] : b.t),
   ["\\question", "Para", "\\question", "Plain", "Para", "\\end{chalkbox}", "Para"]);   // two rules in a row: one question
@@ -201,8 +201,8 @@ assert.deepStrictEqual(equationNumbers("---\nchalk: slides\n---\n$$a = b$$").num
 
 // Editor labels
 const lab = (md) => questionLabels(md).map((l) => l.line + " " + l.text);
-assert.deepStrictEqual(lab("---\nchalk: recitation\n---\n\nimg\n$$\n----\n$$\ntext\n\n----\n\n----\nnext\n```\n----\n```"),
-  ["4 שאלה 1:", "13 שאלה 2:"]);                       // ---- inside $$ or code doesn't count; empty questions don't
+assert.deepStrictEqual(lab("---\nchalk: recitation\nlang: he\n---\n\nimg\n$$\n----\n$$\ntext\n\n----\n\n----\nnext\n```\n----\n```"),
+  ["5 שאלה 1:", "14 שאלה 2:"]);                       // ---- inside $$ or code doesn't count; empty questions don't
 assert.deepStrictEqual(lab("---\nchalk: problem-set\nlang: en\n---\n# A\n## x\n## y\n# B\n## z"),
   ["4 Question 1.", "5 (a)", "6 (b)", "7 Question 2.", "8 (a)"]);
 assert.deepStrictEqual(lab("no front matter\n----\nx"), []);   // only notes that name their preset
@@ -216,7 +216,7 @@ a = shapeAst({ meta: {}, blocks: [
   { t: "Para", c: [S("פתרון:"), BR, S("first")] },
   { t: "Para", c: [S("more")] },
   { t: "HorizontalRule" },
-  { t: "Para", c: [S("q2")] }] }, { fm: { chalk: "recitation" }, name: "R", solutions: true, images: new Map() });
+  { t: "Para", c: [S("q2")] }] }, { fm: { chalk: "recitation", lang: "he" }, name: "R", solutions: true, images: new Map() });
 assert.deepStrictEqual(a.blocks.map((b) => b.t === "RawBlock" ? b.c[1] : b.t),
   ["\\question", "Para", "Plain", "Para", "Para", "\\end{chalkbox}", "\\question", "Para"]);
 assert.strictEqual(a.blocks[2].c[0].c[1], "\\begin{chalkbox}[solution]{");
@@ -233,7 +233,7 @@ assert.deepStrictEqual(a.blocks[1].c, [S("q")]);
 // A pasted screenshot gets a "פתרון:" line below it, once per question
 const ps = (md, img) => { const pos = md.indexOf("|"), d = md.replace("|", img), e = pasteSolution(d, pos, img);
   return e && d.slice(0, e.from) + e.insert + d.slice(e.from) + " @" + e.cursor; };
-const RC = "---\nchalk: recitation\n---\n";
+const RC = "---\nchalk: recitation\nlang: he\n---\n";
 const shot = "![[Pasted image 1.png]]";
 let out1 = ps(RC + "q1\n----\n|\nnext", shot);
 assert.strictEqual(out1.split(" @")[0], RC + "q1\n----\n" + shot + "\n\nפתרון:\n\nnext");
@@ -252,7 +252,7 @@ assert.deepStrictEqual(eq("$$x \\tag{A}$$\n\n$$y \\notag$$\n\n$$\\begin{gather} 
   "$$\\begin{equation*} z \\end{equation*}$$\n\n$$\\begin{aligned} p &= q \\\\ &= r \\end{aligned}$$"),
   [false, ["$$\\begin{gather} a \\\\ b \\notag \\\\ c \\end{gather}$$ (1), (2)", "$$\\begin{aligned} p &= q \\\\ &= r \\end{aligned}$$ (3)"]]);
 assert.deepStrictEqual(eq("שלום\n> [!solution]\n> $$\n> a = b\n> $$\n> $$= c$$\n>\n> $$d$$\n%% $$hidden$$ %%"),
-  [true, ["$$= c$$ (1)", "$$d$$ (2)"]]);                            // callout lines; ">" blank line; comments don't print
+  [false, ["$$= c$$ (1)", "$$d$$ (2)"]]);                            // callout lines; ">" blank line; comments don't print
 
 // Snippets: Chalk's file round-trips, and Latex Suite (which runs it as a JS module) reads the same list
 const sn = [{ trigger: ";lT", replacement: String.raw`\lambda_{T}^{uv}(\theta)`, options: "mA" },

@@ -180,7 +180,7 @@ const demos = {
     await cursorAfter("סוף"); await cap("rendered too, and \\text{עברית} reads right"); await shot(2800);
   },
   async recitation() {
-    await note("Chalk demo.md", "---\nlang: en\n---\n|", { h: 470, fm: true });   // recitation is Hebrew unless lang: en
+    await note("Chalk demo.md", "|", { h: 470, fm: true });
     await palette("preset", "Set note preset → recitation"); await sleep(300); await type("rec"); await enter(); await sleep(500);
     await js(`const f = app.workspace.getActiveFile(); await app.fileManager.processFrontMatter(f, (fm) => { fm.course = "Microeconomics"; fm.recitation = 3; });
       const ed = app.workspace.activeEditor.editor; ed.focus(); ed.setCursor(ed.lastLine(), 0);`);
