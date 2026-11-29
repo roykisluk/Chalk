@@ -2,7 +2,7 @@
 require("./dev/stub.js");
 const assert = require("assert");
 const { pickTerm, mathRanges, wholeEquation, renderedTerm, alignRow, rowsOf, enterEdit, mergeEdit,
-  exportText, displayTex, shapeAst, questionLabels } = require("./main.js");
+  exportText, displayTex, shapeAst, questionLabels, equationNumbers } = require("./main.js");
 
 // click at the first occurrence of `at` (offset k inside it)
 const pick = (s, at, k = 0) => pickTerm(s, s.indexOf(at) + k);
@@ -162,5 +162,15 @@ assert.deepStrictEqual(lab("---\nchalk: recitation\n---\n\nimg\n$$\n----\n$$\nte
 assert.deepStrictEqual(lab("---\nchalk: problem-set\nlang: en\n---\n# A\n## x\n## y\n# B\n## z"),
   ["4 Question 1.", "5 (a)", "6 (b)", "7 Question 2.", "8 (a)"]);
 assert.deepStrictEqual(lab("no front matter\n----\nx"), []);   // only notes that name their preset
+
+// On-screen equation numbers follow the PDF: one per run (pandoc paragraph), on its last block
+const eq = (md) => { const r = equationNumbers(md); return [r.hebrew, r.numbers.map((e) => md.slice(e.start, e.end) + " " + e.text)]; };
+assert.deepStrictEqual(eq("---\nchalk: notes\n---\n$$a = b$$\n$$= c$$\n\n$$d = e$$\ntext $$f$$ more"),
+  [false, ["$$= c$$ (1)", "$$d = e$$ (2)", "$$f$$ (3)"]]);          // a blank line or text starts a new run
+assert.deepStrictEqual(eq("$$x \\tag{A}$$\n\n$$y \\notag$$\n\n$$\\begin{gather} a \\\\ b \\notag \\\\ c \\end{gather}$$\n\n" +
+  "$$\\begin{equation*} z \\end{equation*}$$\n\n$$\\begin{aligned} p &= q \\\\ &= r \\end{aligned}$$"),
+  [false, ["$$\\begin{gather} a \\\\ b \\notag \\\\ c \\end{gather}$$ (1), (2)", "$$\\begin{aligned} p &= q \\\\ &= r \\end{aligned}$$ (3)"]]);
+assert.deepStrictEqual(eq("שלום\n> [!solution]\n> $$\n> a = b\n> $$\n> $$= c$$\n>\n> $$d$$\n%% $$hidden$$ %%"),
+  [true, ["$$= c$$ (1)", "$$d$$ (2)"]]);                            // callout lines; ">" blank line; comments don't print
 
 console.log("all passed");

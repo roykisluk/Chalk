@@ -24,6 +24,9 @@ Math-o-mir-style term picking for Roy's Obsidian vault (iCloud, `iCloud~md~obsid
   problem-set: `#` = question, `##` = part (א.); notes: English article. `> [!solution]` / `> [!reminder]` / other
   callouts → framed boxes. No `chalk:` key: Hebrew notes export as recitation, others as notes; the editor's
   "שאלה N:" labels show only when the key is set. Command *New question* inserts `----` and a line for the screenshot.
+- **Equation numbers (v0.5):** in notes with a `chalk:` key, each rendered `$$` block that the PDF numbers shows "(N)"
+  beside it (left in Hebrew notes, as in the PDF). `equationNumbers` reuses the export's `displayParts`, so editor and
+  PDF can't drift: a run = one pandoc paragraph (blank line or text ends it), one number on its last block.
 
 ## Rules
 - Source of truth is this folder. `./install.sh` runs `node test.js` then copies `main.js` + `manifest.json` + `styles.css`
@@ -145,3 +148,15 @@ Suite's), so key handling can be tested without real typing.
   Export never overwrites a PDF it didn't write: the vault keeps source PDFs (exam sheets) beside notes, so the paths
   Chalk wrote are kept in its `data.json` (`exported`); any other existing `<note>.pdf` → a Notice, nothing written.
   Titles with `& % # _ { } $` print literally (pandoc escapes MetaString; checked).
+- 2026-11-29 — v0.5 on-screen equation numbers. Live Preview draws each `$$` block as Obsidian's own
+  `.math-block` widget (a direct child of `cm-content`, shown even while the cursor is inside the block, under the raw
+  lines), so no CM decoration reaches it: a ViewPlugin maps each widget to its block with `posAtDOM` and sets
+  `data-chalk-eq`; CSS `::after` draws it. Source mode: a line decoration on the closing `$$` (hidden in LP). Obsidian's
+  MathJax has `tags: none`, so `\begin{equation}` shows no number of its own, but `\tag{A}` does (Chalk skips those).
+  Check: each note's real export compiled with `\typeout{\the\value{equation}}` after every environment
+  (`\theequation` prints `\babelsublr{1}` in Hebrew docs) — 2 synthetic + Roy's 9 notes, env-by-env equal. Real
+  Obsidian: Hebrew/English side, typing a block into a run, scrolling 60 blocks away and back, cursor in block, Source mode.
+  Note: blank-line-separated `$$` blocks are separate numbers (pandoc paragraphs), though *Merge* joins them.
+  The without-solutions PDF numbers differently (solution boxes dropped); the editor shows the with-solutions numbers.
+  `align*` blocks are numbered in the PDF (WRAP treats them as align) — left as is, flagged to Roy.
+

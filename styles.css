@@ -20,3 +20,24 @@ mjx-container {
 	font-size: 1em;
 	margin-inline-end: 0.4em;
 }
+
+/* Equation numbers, where the PDF prints them: on the right, on the left in Hebrew notes. */
+.math-block[data-chalk-eq] {
+	position: relative;
+}
+.math-block[data-chalk-eq]::after {
+	content: attr(data-chalk-eq);
+	position: absolute;
+	bottom: 1em;
+	color: var(--text-muted);
+	direction: ltr;
+}
+.math-block[data-chalk-eq-side="right"]::after { right: 0; }
+.math-block[data-chalk-eq-side="left"]::after { left: 0; }
+.cm-line[data-chalk-eq]::after {
+	content: attr(data-chalk-eq);
+	float: right;
+	color: var(--text-muted);
+}
+.cm-line[data-chalk-eq-side="left"]::after { float: left; }
+.is-live-preview .cm-line[data-chalk-eq]::after { display: none; }  /* the widget below shows it */

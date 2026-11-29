@@ -244,25 +244,65 @@ function exportText(md) {
 }
 
 // A run of $$ blocks → numbered LaTeX: one align, plain rows lined up at "=", one number on the last row.
-// Blocks in gather/equation/… are kept as they are.
-function displayTex(texs) {
+// Blocks in gather/equation/… are kept as they are. Parts: [{tex, block}], block = index of the $$ block that
+// prints tex's number (an align's last block).
+function displayParts(texs) {
   const out = [];
-  let rows = [];
+  let rows = [], last = -1;
   const flush = () => {
-    if (rows.length) out.push("\\begin{align}\n" + rows.map((r, i) =>
-      i < rows.length - 1 && !/\\(tag|label|notag|nonumber)\b/.test(r) ? r + " \\notag" : r).join(" \\\\\n") + "\n\\end{align}");
+    if (rows.length) out.push({ block: last, tex: "\\begin{align}\n" + rows.map((r, i) =>
+      i < rows.length - 1 && !/\\(tag|label|notag|nonumber)\b/.test(r) ? r + " \\notag" : r).join(" \\\\\n") + "\n\\end{align}" });
     rows = [];
   };
-  for (let t of texs) {
+  texs.forEach((t, i) => {
     t = t.trim();
-    if (!t) continue;
+    if (!t) return;
     if (OTHER_ENV.test(t) && !WRAP.test(t)) {
       flush();
-      out.push(/^\\begin\{(?!split)/.test(t) ? t : "\\begin{equation}\n" + t + "\n\\end{equation}");
-    } else rows.push(...(WRAP.test(t) ? rowsOf(t) : rowsOf(t).map(alignRow)));   // align/aligned: "&" as typed
-  }
+      out.push({ block: i, tex: /^\\begin\{(?!split)/.test(t) ? t : "\\begin{equation}\n" + t + "\n\\end{equation}" });
+    } else {
+      rows.push(...(WRAP.test(t) ? rowsOf(t) : rowsOf(t).map(alignRow)));   // align/aligned: "&" as typed
+      last = i;
+    }
+  });
   flush();
-  return out.join("\n");
+  return out;
+}
+const displayTex = (texs) => displayParts(texs).map((p) => p.tex).join("\n");
+
+// How many numbers LaTeX prints for one display environment. A \tag'd row prints its tag (MathJax shows it too).
+function countNumbers(tex) {
+  const m = /^\\begin\{(\w+)(\*?)\}([\s\S]*)\\end\{\1\*?\}$/.exec(tex.trim());
+  if (!m || m[2]) return 0;
+  const rows = /^(equation|multline)$/.test(m[1]) ? [m[3]] : rowsOf(m[3]);
+  return rows.filter((r) => !/\\(tag|notag|nonumber)\b/.test(r)).length;
+}
+
+// On-screen equation numbers, as the PDF with solutions prints them → {hebrew, numbers: [{start, end, text: "(3)"}]}
+// for each numbered $$ block. A run is what pandoc reads as one paragraph: only line breaks (and ">") between blocks.
+function equationNumbers(md) {
+  const { fm } = noteMeta(md);
+  const hebrew = hebrewOf(fm, presetOf(fm, md)), numbers = [];
+  md = md.replace(/%%[\s\S]*?%%/g, (c) => c.replace(/[^\n]/g, " "));   // comments don't print
+  const ds = mathRanges(md).filter((m) => m.display);
+  const tex = (m) => {
+    const s = md.slice(m.from, m.to), lead = md.slice(md.lastIndexOf("\n", m.start - 1) + 1, m.start);
+    return /^\s*>/.test(lead) ? s.replace(/^[ \t]*(>[ \t]?)+/gm, "") : s;    // inside a callout
+  };
+  let n = 0;
+  for (let i = 0; i < ds.length;) {
+    let j = i + 1;
+    for (let gap; j < ds.length && /^[\s>]*$/.test((gap = md.slice(ds[j - 1].end, ds[j].start))) && !/\n[ \t>]*\n/.test(gap);) j++;
+    for (const p of displayParts(ds.slice(i, j).map(tex))) {
+      const c = countNumbers(p.tex);
+      if (!c) continue;
+      const m = ds[i + p.block];
+      numbers.push({ start: m.start, end: m.end, text: "(" + Array.from({ length: c }, (_, k) => n + k + 1).join("), (") + ")" });
+      n += c;
+    }
+    i = j;
+  }
+  return { hebrew, numbers };
 }
 
 const raw = (t, c) => ({ t, c: ["latex", c] });
@@ -446,10 +486,15 @@ $body$
 
 // Editor labels, so the note reads like the PDF: [{line, text}] — "שאלה N:" where a question starts, "א." on ##.
 // Only for notes that name their preset: Roy's older Hebrew notes stay unlabelled.
-function questionLabels(md) {
+// The front matter keys the editor reads (a cheap regex; export uses Obsidian's parser).
+function noteMeta(md) {
   const fmText = (/^---\n([\s\S]*?)\n---/.exec(md) || [])[1] || "";
   const get = (k) => ((new RegExp("^" + k + ":[ \\t]*[\"']?([^\"'\\n]*)", "m").exec(fmText) || [])[1] || "").trim();
-  const fm = { chalk: get("chalk"), lang: get("lang") };
+  return { fmText, fm: { chalk: get("chalk"), lang: get("lang") } };
+}
+
+function questionLabels(md) {
+  const { fmText, fm } = noteMeta(md);
   if (!PRESETS[fm.chalk] || fm.chalk === "notes") return [];
   const hebrew = hebrewOf(fm, fm.chalk), lines = md.split("\n"), out = [];
   const q = (k) => (hebrew ? "שאלה " + k + ":" : "Question " + k + ".");
@@ -521,6 +566,34 @@ const labelPlugin = ViewPlugin.fromClass(class {
   }
 }, { decorations: (p) => p.decorations });
 
+// Equation numbers beside rendered $$ blocks, only in notes that name their preset (like the labels). Live Preview
+// draws each block as Obsidian's own widget, which no decoration reaches, so the number goes on the widget's DOM;
+// Source mode gets it on the closing $$ line.
+const eqPlugin = ViewPlugin.fromClass(class {
+  constructor(view) { this.scan(view); }
+  update(u) {
+    if (u.docChanged) this.scan(u.view);
+    else u.view.requestMeasure({ key: this, read: () => null, write: () => this.paint(u.view) });  // widgets redrawn
+  }
+  scan(view) {
+    const doc = view.state.doc, text = doc.toString(), b = new RangeSetBuilder();
+    const { hebrew, numbers } = PRESETS[noteMeta(text).fm.chalk] ? equationNumbers(text) : { numbers: [] };
+    Object.assign(this, { hebrew, numbers });
+    for (const e of numbers) b.add(doc.lineAt(e.end).from, doc.lineAt(e.end).from,
+      Decoration.line({ attributes: { "data-chalk-eq": e.text, "data-chalk-eq-side": hebrew ? "left" : "right" } }));
+    this.decorations = b.finish();
+    view.requestMeasure({ key: this, read: () => null, write: () => this.paint(view) });
+  }
+  paint(view) {
+    for (const el of view.contentDOM.querySelectorAll(":scope > .math-block")) {
+      const p = view.posAtDOM(el), e = this.numbers.find((x) => p >= x.start && p <= x.end);
+      if (!e) { el.removeAttribute("data-chalk-eq"); continue; }
+      el.setAttribute("data-chalk-eq", e.text);
+      el.setAttribute("data-chalk-eq-side", this.hebrew ? "left" : "right");
+    }
+  }
+}, { decorations: (p) => p.decorations });
+
 class PresetModal extends SuggestModal {
   constructor(app, pick) { super(app); this.pick = pick; this.setPlaceholder("Chalk preset for this note"); }
   getSuggestions(q) { return Object.keys(PRESETS).filter((k) => k.includes(q.toLowerCase())); }
@@ -556,6 +629,7 @@ class Chalk extends Plugin {
       editor.replaceRange(ed.insert, editor.offsetToPos(ed.from), editor.offsetToPos(ed.to));
     } });
     this.registerEditorExtension(labelPlugin);
+    this.registerEditorExtension(eqPlugin);
     this.addCommand({ id: "export-pdf", name: "Export PDF", checkCallback: (c) => this.exportCmd(c, true) });
     this.addCommand({ id: "export-pdf-questions", name: "Export PDF without solutions", checkCallback: (c) => this.exportCmd(c, false) });
     this.addCommand({ id: "set-preset", name: "Set note preset", editorCallback: (_e, view) => new PresetModal(this.app, (k) =>
@@ -705,3 +779,4 @@ module.exports.displayTex = displayTex;
 module.exports.shapeAst = shapeAst;
 module.exports.exportPdf = exportPdf;
 module.exports.questionLabels = questionLabels;
+module.exports.equationNumbers = equationNumbers;
