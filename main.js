@@ -392,6 +392,26 @@ function callout(b, o) {
     ...blocks(body, o), raw("RawBlock", "\\end{" + env + "}")];
 }
 
+// An image embed was just inserted at pos (a pasted or dropped screenshot) → {from, insert, cursor} adding a "פתרון:"
+// line below it, or null: only in notes with questions, and only if this question has no solution line yet.
+const IMAGE = /!\[\[[^\]|]+\.(png|jpe?g|gif|webp|svg)(\|[^\]]*)?\]\]|!\[[^\]]*\]\([^)]+\.(png|jpe?g|gif|webp|svg)\)/i;
+function pasteSolution(md, pos, inserted) {
+  if (!IMAGE.test(inserted)) return null;
+  const { fmText, fm } = noteMeta(md);
+  if (!PRESETS[fm.chalk]?.questions) return null;
+  const line = md.slice(0, pos).split("\n").length - 1, marks = [];
+  let start = -1, stop = Infinity;                  // the question: between the ----/headings around the image
+  eachLine(md, fmText, (i, l, plain) => {
+    if (!plain) return;
+    if (SEPARATOR.test(l) || /^#{1,6} /.test(l)) { if (i <= line) start = i; else stop = Math.min(stop, i); }
+    else if (SOLUTION.test(l)) marks.push(i);
+  });
+  if (marks.some((i) => i > start && i < stop)) return null;
+  const nl = md.indexOf("\n", pos + inserted.length), from = nl < 0 ? md.length : nl;
+  const insert = "\n\n" + (hebrewOf(fm, fm.chalk) ? "פתרון:" : "Solution:") + "\n";
+  return { from, insert, cursor: from + insert.length };
+}
+
 // A "פתרון:" paragraph → the rest of its question (to the next ---- or heading) in a > [!solution] callout.
 function markSolutions(bs) {
   const out = [];
@@ -780,6 +800,17 @@ const solPlugin = ViewPlugin.fromClass(class {
   }
 }, { decorations: (p) => p.decorations });
 
+// After a screenshot lands in a question (paste or drop: the whole embed in one change), add its "פתרון:" line.
+const pastePlugin = ViewPlugin.fromClass(class {
+  update(u) {
+    if (!u.docChanged) return;
+    u.changes.iterChanges((_fa, _ta, fb, _tb, ins) => {
+      const e = ins.length > 6 && pasteSolution(u.state.doc.toString(), fb, ins.toString());
+      if (e) setTimeout(() => u.view.dispatch({ changes: { from: e.from, insert: e.insert }, selection: { anchor: e.cursor } }));
+    });
+  }
+});
+
 class PresetModal extends SuggestModal {
   constructor(app, pick) { super(app); this.pick = pick; this.setPlaceholder("Chalk preset for this note"); }
   getSuggestions(q) { return Object.keys(PRESETS).filter((k) => k.includes(q.toLowerCase())); }
@@ -923,6 +954,7 @@ class Chalk extends Plugin {
     this.registerEditorExtension(labelPlugin);
     this.registerEditorExtension(eqPlugin);
     this.registerEditorExtension(solPlugin);
+    this.registerEditorExtension(pastePlugin);
     this.addCommand({ id: "export-pdf", name: "Export PDF", checkCallback: (c) => this.exportCmd(c, true) });
     this.addCommand({ id: "export-pdf-questions", name: "Export PDF without solutions", checkCallback: (c) => this.exportCmd(c, false) });
     this.addCommand({ id: "set-preset", name: "Set note preset", editorCallback: (_e, view) => new PresetModal(this.app, (k) =>
@@ -1388,6 +1420,7 @@ module.exports.shapeAst = shapeAst;
 module.exports.exportPdf = exportPdf;
 module.exports.questionLabels = questionLabels;
 module.exports.solutionLines = solutionLines;
+module.exports.pasteSolution = pasteSolution;
 module.exports.equationNumbers = equationNumbers;
 module.exports.readSnippets = readSnippets;
 module.exports.snippetFile = snippetFile;

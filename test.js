@@ -2,7 +2,7 @@
 require("./dev/stub.js");
 const assert = require("assert");
 const { pickTerm, mathRanges, wholeEquation, renderedTerm, alignRow, rowsOf, enterEdit, mergeEdit, leaveEdit, dateName,
-  exportText, displayTex, shapeAst, questionLabels, equationNumbers, solutionLines,
+  exportText, displayTex, shapeAst, questionLabels, equationNumbers, solutionLines, pasteSolution,
   readSnippets, snippetFile, putSnippet, snippetError, labelTex, labelSource } = require("./main.js");
 
 // click at the first occurrence of `at` (offset k inside it)
@@ -227,6 +227,20 @@ a = shapeAst({ meta: {}, blocks: [{ t: "Para", c: [S("q"), BR, S("פתרון:"),
   { fm: { chalk: "recitation" }, name: "R", solutions: false, images: new Map() });
 assert.deepStrictEqual(a.blocks.map((b) => b.t === "RawBlock" ? b.c[1] : b.t), ["\\question", "Para"]);
 assert.deepStrictEqual(a.blocks[1].c, [S("q")]);
+
+// A pasted screenshot gets a "פתרון:" line below it, once per question
+const ps = (md, img) => { const pos = md.indexOf("|"), d = md.replace("|", img), e = pasteSolution(d, pos, img);
+  return e && d.slice(0, e.from) + e.insert + d.slice(e.from) + " @" + e.cursor; };
+const RC = "---\nchalk: recitation\n---\n";
+const shot = "![[Pasted image 1.png]]";
+let out1 = ps(RC + "q1\n----\n|\nnext", shot);
+assert.strictEqual(out1.split(" @")[0], RC + "q1\n----\n" + shot + "\n\nפתרון:\n\nnext");
+assert.strictEqual(out1.split(" @")[0].slice(+out1.split(" @")[1]), "\nnext");               // cursor on the answer line
+assert.strictEqual(ps(RC + "|", "![](Pasted%20image.png)").split(" @")[0], RC + "![](Pasted%20image.png)\n\nפתרון:\n");
+assert.strictEqual(ps(RC + "----\n|\n\nפתרון:\n", shot), null);                               // New question already put one
+assert.ok(ps(RC + "פתרון:\nold\n----\n|", shot));                                             // that one belongs to the last question
+assert.strictEqual(ps(RC + "|", "![[notes.md]]"), null);                                      // not an image
+assert.strictEqual(ps("---\nchalk: notes\n---\n|", shot), null);                              // notes have no questions
 
 // On-screen equation numbers follow the PDF: one per run (pandoc paragraph), on its last block
 const eq = (md) => { const r = equationNumbers(md); return [r.hebrew, r.numbers.map((e) => md.slice(e.start, e.end) + " " + e.text)]; };

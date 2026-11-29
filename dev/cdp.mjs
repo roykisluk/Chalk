@@ -1,6 +1,6 @@
 // Drive a test Obsidian over DevTools (see CLAUDE.md "Testing in real Obsidian").
 // node dev/cdp.mjs eval "<async js body>"   |   node dev/cdp.mjs type ";fb"   |   node dev/cdp.mjs shot out.png
-// node dev/cdp.mjs click "x,y[,clicks[,alt]]" (CSS pixels; clicks=2 → double-click)   |   node dev/cdp.mjs key "א,KeyT" (key + position)
+// node dev/cdp.mjs click "x,y[,clicks[,alt]]" (CSS pixels; clicks=2 → double-click)   |   node dev/cdp.mjs key "א,KeyT" (key + position)   |   node dev/cdp.mjs paste
 import fs from "fs";
 const [, , cmd, arg] = process.argv;
 const list = await (await fetch("http://localhost:9333/json/list")).json();
@@ -23,6 +23,9 @@ if (cmd === "eval") {
   const [x, y, n = 1, mod] = arg.split(",");      // 4th field "alt" → Option held
   for (let c = 1; c <= +n; c++) for (const type of ["mousePressed", "mouseReleased"])
     await send("Input.dispatchMouseEvent", { type, x: +x, y: +y, button: "left", clickCount: c, modifiers: mod === "alt" ? 1 : 0 });
+} else if (cmd === "paste") {          // a real Cmd+V of whatever is on the clipboard (images too)
+  await send("Input.dispatchKeyEvent", { type: "rawKeyDown", key: "v", code: "KeyV", modifiers: 4, commands: ["paste"] });
+  await send("Input.dispatchKeyEvent", { type: "keyUp", key: "v", code: "KeyV", modifiers: 4 });
 } else if (cmd === "shot") {
   const r = await send("Page.captureScreenshot", { format: "png" });
   fs.writeFileSync(arg, Buffer.from(r.result.data, "base64")); console.log("saved", arg);

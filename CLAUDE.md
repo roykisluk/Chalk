@@ -31,7 +31,8 @@ Math-o-mir-style term picking for Roy's Obsidian vault (iCloud, `iCloud~md~obsid
   ("Solution:" in English notes). **Solutions:** in recitation/problem-set notes a line `פתרון:` starts the solution,
   which runs to the next `----` or heading: the editor tints those lines (bar on the reading side) and they stay
   ordinary lines, so math renders live; the PDF frames them like `> [!solution]` (still supported) and drops them
-  without solutions.
+  without solutions. Pasting (or dropping) a screenshot into a question that has no `פתרון:` yet adds one below it, cursor
+  on the line after (`pasteSolution`).
 - **Equation numbers (v0.5):** in notes with a `chalk:` key, each rendered `$$` block that the PDF numbers shows "(N)"
   beside it (left in Hebrew notes, as in the PDF). `equationNumbers` reuses the export's `displayParts`, so editor and
   PDF can't drift: a run = one pandoc paragraph (blank line or text ends it), one number on its last block.
@@ -308,4 +309,11 @@ Suite's), so key handling can be tested without real typing.
   a LineBreak and the paragraph is split. Box spacing: mdframed boxes sat flush under the text line above (pre-existing);
   mdframed's `skipabove` then dropped the top border of a box holding an align → `\par\addvspace{6pt}` before the
   box in `chalkbox` instead. Roy's 9 notes still export with 0 warnings (scratch, deleted).
+- 2026-11-29 — Roy: "auto add פתרון after pasting a screenshot". `pastePlugin` (ViewPlugin) looks at each change: an
+  image embed inserted whole (`![[x.png]]` or `![](x.png)` — Roy's vault writes markdown links) in a questions note
+  whose question (between the ----/headings around it) has no `פתרון:` → insert below it in a `setTimeout` (no
+  dispatch inside an update). Checked with a real Cmd+V of the clipboard image (`cdp.mjs paste`: `commands: ["paste"]`
+  on the key event): Obsidian saved `Archive/Attachments/Pasted image ….png`, the marker followed, cursor below it;
+  probe note and image deleted. An embed typed through the link suggester also counts (one change) — fine for a
+  question. Second screenshot in the same question: no second marker (unit test).
 
