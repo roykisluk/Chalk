@@ -1,4 +1,4 @@
-// Math Pick — Math-o-mir-style "click a term to copy it into the current equation".
+// Chalk (formerly MathPick) — writing and teaching math in Obsidian. Math-o-mir-style term picking:
 // Option+click a term in raw LaTeX  → that term is inserted at the cursor.
 // Option+drag over raw text         → the dragged span is inserted.
 // Option+click a rendered equation  → the term under the click (whole equation on an operator or blank).
@@ -159,7 +159,7 @@ const rtlMath = ViewPlugin.fromClass(class {
 
 // ---------- Obsidian glue ----------
 
-class MathPick extends Plugin {
+class Chalk extends Plugin {
   onload() {
     this.drag = null;
     this.swallowClick = false;
@@ -244,7 +244,7 @@ class MathPick extends Plugin {
   }
 }
 
-module.exports = MathPick;
+module.exports = Chalk;
 module.exports.pickTerm = pickTerm;
 module.exports.mathRanges = mathRanges;
 module.exports.wholeEquation = wholeEquation;

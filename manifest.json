@@ -1,9 +1,9 @@
 {
-	"id": "math-pick",
-	"name": "Math Pick",
-	"version": "0.2.0",
+	"id": "chalk",
+	"name": "Chalk",
+	"version": "0.2.1",
 	"minAppVersion": "1.4.0",
-	"description": "Option+click a LaTeX term, raw or rendered, to insert it at the cursor (Math-o-mir style). Keeps math left-to-right in Hebrew/RTL notes.",
+	"description": "Write and teach math in Obsidian: Option+click a LaTeX term (raw or rendered) to insert it at the cursor; math stays left-to-right in Hebrew/RTL notes.",
 	"author": "Roy Kisluk",
 	"isDesktopOnly": true
 }

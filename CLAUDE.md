@@ -1,4 +1,4 @@
-# MathPick — Obsidian plugin
+# Chalk — Obsidian plugin (formerly MathPick)
 
 Math-o-mir-style term picking for Roy's Obsidian vault (iCloud, `iCloud~md~obsidian/Documents`).
 - **Option+click** a term in raw LaTeX (Source mode, or the equation being edited) → inserted at the cursor.
@@ -10,7 +10,7 @@ Math-o-mir-style term picking for Roy's Obsidian vault (iCloud, `iCloud~md~obsid
 
 ## Rules
 - Source of truth is this folder. `./install.sh` runs `node test.js` then copies `main.js` + `manifest.json` + `styles.css`
-  into the vault's `.obsidian/plugins/math-pick/`. Never edit the vault copy.
+  into the vault's `.obsidian/plugins/chalk/`. Never edit the vault copy.
 - Plain JS, no build step. Obsidian's loader can't resolve relative `require`, so everything stays in `main.js`.
 - Don't edit the vault's `community-plugins.json` or plugin `data.json` while Obsidian is running —
   it holds them in memory and overwrites them. Enable/configure in the app.
@@ -43,7 +43,7 @@ Stop it by PID, never `pkill -f <pattern>` (matches your own shell).
 - 2026-11-12 — Design choice: clicking inside a function argument (`S_T(\underline{R_T})`) picks the argument,
   not the whole call; click the symbol or the `(` to get the whole call.
 - 2026-11-12 — Roy verified in Obsidian: Option+click rendered equation, Option+click raw term, Option+drag,
-  cursor stays put — all work. Repo: github.com/roykisluk/MathPick (public since; was private).
+  cursor stays put — all work. Repo: github.com/roykisluk/MathPick (public since; was private; renamed Chalk 2026-11-29).
 - 2026-11-29 — v0.2 (Roy: "Option+click copies the whole block"). Cause: clicks on *rendered* math went to the
   whole-equation branch by design, and Live Preview renders almost everything. Fix: `renderedTerm` via MathJax 4's
   `data-latex`. Verified in real Obsidian 1.15.1 (Xvfb + DevTools): α→`x^\alpha`, p→`p_x`, `(`→`\left(…\right)`,
@@ -63,4 +63,8 @@ Stop it by PID, never `pkill -f <pattern>` (matches your own shell).
   inside `\begin{aligned}` rows, and Option+drag across `$0 < \alpha < 1$` on a Hebrew line — 7/7 exact. Live Preview
   inside the rendered `aligned` table: `\lambda`, `p_x`, `\partial`, `=`→whole block — 4/4. Latex Suite's preview-popup
   guard was not re-tested (code unchanged).
+- 2026-11-29 — Renamed MathPick → **Chalk** (Roy): the plugin is growing into a writing/teaching tool (Hebrew, presets,
+  export), and the picker is one feature of it. Plugin id `math-pick` → `chalk`, repo `roykisluk/Chalk` (GitHub redirects
+  the old URL), folder `Roybox/Tools/Chalk`. Name checked free among the 11,055 obsidian-releases ids/names. The vault's old
+  `.obsidian/plugins/math-pick/` must be disabled in the app and then deleted; it has no `data.json` to carry over.
 
