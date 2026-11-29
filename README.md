@@ -8,7 +8,7 @@ with LaTeX labels. Desktop only.
 
 | Do | Get |
 |---|---|
-| **⌥ click** a term, raw or rendered | The term is inserted at the cursor, with its sub/superscripts. Clicking an operator or a blank spot inserts the whole equation. |
+| **⌥ click** a term, raw or rendered | The term is inserted at the cursor, with its sub/superscripts. On rendered math, clicking an operator or a blank spot inserts the whole equation. |
 | **⌥ drag** over raw LaTeX | The dragged span is inserted at the cursor. |
 | **Enter** at the end of a `$$` block | The block becomes `aligned`, with `&` before the first relation, and a new `&` row opens. **Enter** on that empty row ends the derivation. **Shift+Enter** is a plain newline. |
 | ⌘P **Merge into one derivation** | The `$$` blocks around the cursor (only blank lines between them) become one `aligned` block. |
@@ -29,34 +29,44 @@ with LaTeX labels. Desktop only.
 
 ## Demos
 
-**⌥ click a rendered term**
+### ⌥ click a rendered term
+
 ![Option+click a rendered equation](docs/pick-rendered.gif)
 
-**⌥ click / ⌥ drag raw LaTeX**
+### ⌥ click / ⌥ drag raw LaTeX
+
 ![Option+click and Option+drag in raw LaTeX](docs/pick-raw.gif)
 
-**Derivations: Enter**
-![Enter turns a $$ block into an aligned derivation](docs/derivation.gif)
+### Derivations: Enter
 
-**Merge into one derivation**
-![Merge separate $$ blocks](docs/merge.gif)
+![Enter turns a display block into an aligned derivation](docs/derivation.gif)
 
-**Hebrew notes**
+### Merge into one derivation
+
+![Merge separate display blocks](docs/merge.gif)
+
+### Hebrew notes
+
 ![Math stays left-to-right in Hebrew](docs/hebrew.gif)
 
-**Recitation: preset, question, solution, PDF**
+### Recitation: preset, question, solution, PDF
+
 ![Recitation preset to PDF](docs/recitation.gif)
 
-**Snippets**
+### Snippets
+
 ![Save selection as snippet, the table, the trigger](docs/snippets.gif)
 
-**Date names**
+### Date names
+
 ![New note named by date](docs/date-name.gif)
 
-**Slides**
+### Slides
+
 ![Slides preset to beamer PDF](docs/slides.gif)
 
-**Excalidraw**
+### Excalidraw
+
 ![Strip, axes, LaTeX label, laser](docs/excalidraw.gif)
 
 ## Needs
