@@ -979,7 +979,7 @@ class Chalk extends Plugin {
     } finally { ea.destroy(); }
   }
 
-  // Two axes from the clicked origin, P and Q at their ends, as Roy draws them.
+  // Two axes from the clicked origin, unlabelled (Roy adds the labels himself, with T).
   async axes(view, p) {
     const ea = window.ExcalidrawAutomate.getAPI(view);
     try {
@@ -987,8 +987,6 @@ class Chalk extends Plugin {
         roughness: view.excalidrawAPI.getAppState().currentItemRoughness });
       ea.addLine([[p.x, p.y - AXES.up], [p.x, p.y]]);
       ea.addLine([[p.x, p.y], [p.x + AXES.right, p.y]]);
-      await ea.addLaTex(p.x - 28, p.y - AXES.up - 12, labelTex("P", INK[0]).tex, LABEL_SCALE, LABEL_SCALE);
-      await ea.addLaTex(p.x + AXES.right + 8, p.y - 10, labelTex("Q", INK[0]).tex, LABEL_SCALE, LABEL_SCALE);
       await ea.addElementsToView(false, false, true);
     } finally { ea.destroy(); }
   }
@@ -1027,7 +1025,6 @@ class Chalk extends Plugin {
     for (const [s, dash] of Object.entries(DASH))
       btn(s, { dash: s }, () => this.style(view, { strokeStyle: s })).innerHTML =
         svgIcon('<line x1="3" y1="12" x2="21" y2="12" stroke-dasharray="' + dash + '"/>');
-    setIcon(btn("Laser pointer (K)", { tool: "laser" }, () => view.excalidrawAPI.setActiveTool({ type: "laser" })), "wand");
     btn("Axes: click where the origin goes", { arm: "axes" }, () => this.arm(view, "axes")).innerHTML =
       svgIcon('<polyline points="5 3 5 19 21 19"/>');
     this.syncStrip(view);
@@ -1062,7 +1059,7 @@ class Chalk extends Plugin {
     const bar = view.containerEl.querySelector(":scope > .chalk-strip"), st = view.excalidrawAPI?.getAppState?.();
     if (!bar || !st) return;
     for (const b of bar.children) b.toggleClass("is-active", b.dataset.ink === st.currentItemStrokeColor ||
-      b.dataset.dash === st.currentItemStrokeStyle || b.dataset.tool === st.activeTool.type ||
+      b.dataset.dash === st.currentItemStrokeStyle ||
       (!!b.dataset.arm && this.armed?.view === view && this.armed.kind === b.dataset.arm));
   }
 

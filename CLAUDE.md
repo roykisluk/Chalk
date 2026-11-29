@@ -45,7 +45,7 @@ Math-o-mir-style term picking for Roy's Obsidian vault (iCloud, `iCloud~md~obsid
   plugin, installed 2026-11-29), `\color{#rrggbb}{…}` in the current stroke colour, scale 1.3; any Hebrew → plain text.
   Esc cancels. Double-click a LaTeX label → the same editor with its source. The toolbar's A is still Excalidraw's text.
   A vertical **strip** on the left edge: Roy's 6 colours, solid/dashed/dotted (set the next stroke and the selection;
-  labels are redrawn in the new colour), laser, axes (click = origin, 360 up × 400 right, P/Q labels). Tools Roy never
+  labels are redrawn in the new colour), axes (click = origin, 360 up × 400 right, no labels: Roy adds them with T). Tools Roy never
   used (rectangle, diamond, ellipse, image, sticky note) are hidden by CSS; their keys still work. A **laser** button
   sits at the end of Excalidraw's main toolbar (a copy of its eraser button, re-added by a MutationObserver when the
   toolbar is redrawn); **K** selects it by key position, so the Hebrew layout's ל works too.
@@ -259,4 +259,13 @@ Suite's), so key handling can be tested without real typing.
   click, K, ל, T still arms the label editor, pressed state follows the tool, button back after closing and reopening
   the drawing. Excalidraw's own "more tools" ⋮ shows the laser icon while it's active — that's its menu, not a copy.
   Demo files from the walkthrough deleted (Roy).
+- 2026-11-29 — Roy: laser off the strip (the toolbar has it); axes without P/Q labels; vault `Excalidraw/` and
+  `Snippets/` moved into `Archive/` (Obsidian's `fileManager.renameFile`; Latex Suite → `Archive/Snippets` via its
+  `saveSettings(true)`, same 184 triggers before and after; Excalidraw's folder, library, template, scripts and fonts
+  paths → `Archive/Excalidraw/…` via its `saveSettings`). Chalk follows Latex Suite's folder, so no code change for
+  snippets. **Crisp lines by default:** Excalidraw has no sloppiness setting; its template (`templateFilePath`) gives new
+  drawings their appState. `ea.create` with `style.roughness = 0` did *not* write `currentItemRoughness` → opened the
+  template, `updateScene({appState: {currentItemRoughness: 0}})`, `view.save()`. A drawing made with Excalidraw's own
+  create command then starts at 0, and Chalk's axes (which use the current roughness) come out at 0. Old drawings keep
+  their saved sloppiness. A 0-byte `Untitled.md` at the vault root (18:58, during the demo) left alone — unclear origin.
 
