@@ -392,6 +392,22 @@ function callout(b, o) {
     ...blocks(body, o), raw("RawBlock", "\\end{" + env + "}")];
 }
 
+// A "פתרון:" paragraph → the rest of its question (to the next ---- or heading) in a > [!solution] callout.
+function markSolutions(bs) {
+  const out = [];
+  let box = null;
+  for (const b of bs) {
+    const x = /^(Para|Plain)$/.test(b.t) ? b.c : [], brk = (k) => k < 0 || k >= x.length || /Break$/.test(x[k].t);
+    if (b.t === "HorizontalRule" || b.t === "Header") box = null;
+    const j = x.findIndex((y, k) => y.t === "Str" && /^(פתרון|solution):$/i.test(y.c) && brk(k - 1) && brk(k + 1));
+    if (j < 0) { (box ? box.c : out).push(b); continue; }
+    if (j > 0) (box ? box.c : out).push({ t: b.t, c: x.slice(0, j - 1) });     // text before it (no blank line between)
+    out.push((box = { t: "BlockQuote", c: [{ t: "Para", c: [{ t: "Str", c: "[!solution]" }] }] }));
+    if (j + 2 <= x.length - 1) box.c.push({ t: b.t, c: x.slice(j + 2) });
+  }
+  return out;
+}
+
 function blocks(bs, o) {
   return bs.flatMap((b) => {
     if (b.t === "Para" || b.t === "Plain") b.c = inlines(b.c);
@@ -415,7 +431,7 @@ function shapeAst(ast, o) {
     if (f) n.c[2][0] = f;
     else Object.assign(n, { t: "Code", c: [["", [], []], "[missing: " + decodeURIComponent(n.c[2][0]) + "]"] });
   });
-  let bs = blocks(ast.blocks, o);
+  let bs = blocks(PRESETS[preset].questions ? markSolutions(ast.blocks) : ast.blocks, o);
   if (o.slides) each(bs, (n) => {                   // plain beamer, for a later restyle: math unnumbered, images fit the slide
     if (n.t === "RawInline") n.c[1] = n.c[1].replace("\\vspace{-\\baselineskip}\n", "").replace(/ \\notag/g, "").replace(/\{(align|equation)\}/g, "{$1*}");
     // ponytail: every image fills a 0.7-height box (a set width is ignored); per-image sizes if sketches need them
@@ -512,7 +528,7 @@ $endif$
 \mdfdefinestyle{chalk}{linecolor=black!40,backgroundcolor=black!3,linewidth=0.6pt,innertopmargin=4pt,frametitlefont=\bfseries\sffamily}
 \mdfdefinestyle{solution}{style=chalk,linecolor=blue!50!black,backgroundcolor=blue!3}
 \mdfdefinestyle{reminder}{style=chalk,linecolor=orange!70!black,backgroundcolor=orange!4}
-\newenvironment{chalkbox}[2][chalk]{\begin{mdframed}[style=#1,frametitle={#2}]}{\end{mdframed}}
+\newenvironment{chalkbox}[2][chalk]{\par\addvspace{6pt}\begin{mdframed}[style=#1,frametitle={#2}]}{\end{mdframed}\par\addvspace{4pt}}
 \pagestyle{fancy}\fancyhf{}\renewcommand{\headrulewidth}{0pt}
 \fancyhead[R]{\small\sffamily $if(hebrew)$$course$$else$$title$$endif$}\fancyhead[L]{\small\sffamily $if(hebrew)$$title$$else$$course$$endif$}
 \fancyfoot[C]{\thepage}
@@ -560,24 +576,51 @@ function noteMeta(md) {
   return { fmText, fm: { chalk: get("chalk"), lang: get("lang") } };
 }
 
-function questionLabels(md) {
-  const { fmText, fm } = noteMeta(md);
-  if (!PRESETS[fm.chalk]?.questions) return [];
-  const hebrew = hebrewOf(fm, fm.chalk), lines = md.split("\n"), out = [];
-  const q = (k) => (hebrew ? "שאלה " + k + ":" : "Question " + k + ".");
-  let n = 0, part = 0, open = fm.chalk === "recitation", math = false, code = false;
-  for (let i = fmText.split("\n").length + 2; i < lines.length; i++) {      // after the front matter
+// Each line after the front matter: f(index, text, plain), plain = outside code fences and $$ blocks.
+function eachLine(md, fmText, f) {
+  const lines = md.split("\n");
+  let math = false, code = false;
+  for (let i = fmText.split("\n").length + 2; i < lines.length; i++) {
     const l = lines[i];
     if (/^\s*(```|~~~)/.test(l)) code = !code;
     const wasMath = math;
     if (!code && (l.match(/(?<!\\)\$\$/g) || []).length % 2) math = !math;
-    if (code || wasMath) continue;
+    f(i, l, !code && !wasMath);
+  }
+}
+
+function questionLabels(md) {
+  const { fmText, fm } = noteMeta(md);
+  if (!PRESETS[fm.chalk]?.questions) return [];
+  const hebrew = hebrewOf(fm, fm.chalk), out = [];
+  const q = (k) => (hebrew ? "שאלה " + k + ":" : "Question " + k + ".");
+  let n = 0, part = 0, open = fm.chalk === "recitation";
+  eachLine(md, fmText, (i, l, plain) => {
+    if (!plain) return;
     if (fm.chalk === "recitation") {
       if (SEPARATOR.test(l)) open = true;
       else if (open && l.trim()) { out.push({ line: i, text: q(++n) }); open = false; }
     } else if (/^# /.test(l)) { out.push({ line: i, text: q(++n) }); part = 0; }
     else if (/^## /.test(l)) out.push({ line: i, text: hebrew ? "אבגדהוזחטי"[part++ % 10] + "." : "(" + "abcdefghij"[part++ % 10] + ")" });
-  }
+  });
+  return out;
+}
+
+// A solution starts at a line "פתרון:" (or "Solution:") and runs to the next ---- or heading: [[first, last line]].
+// Its lines stay ordinary markdown, so math renders live (a > [!solution] callout shows raw text while edited).
+const SOLUTION = /^\s*(פתרון|solution):\s*$/i;
+function solutionLines(md) {
+  const { fmText, fm } = noteMeta(md);
+  if (!PRESETS[fm.chalk]?.questions) return [];
+  const out = [];
+  let cur = null;
+  const end = () => { if (cur) out.push(cur); cur = null; };
+  eachLine(md, fmText, (i, l, plain) => {
+    if (plain && (SEPARATOR.test(l) || /^#{1,6} /.test(l))) end();
+    else if (plain && SOLUTION.test(l)) { end(); cur = [i, i]; }
+    else if (cur && l.trim()) cur[1] = i;
+  });
+  end();
   return out;
 }
 
@@ -706,6 +749,33 @@ const eqPlugin = ViewPlugin.fromClass(class {
       if (!e) { el.removeAttribute("data-chalk-eq"); continue; }
       el.setAttribute("data-chalk-eq", e.text);
       el.setAttribute("data-chalk-eq-side", this.hebrew ? "left" : "right");
+    }
+  }
+}, { decorations: (p) => p.decorations });
+
+// Solution lines ("פתרון:" to the next ----) drawn like the PDF's box: a tint and a bar on the reading side. They stay
+// ordinary lines, so math renders live; Obsidian's $$ widgets in them get the same class.
+const solPlugin = ViewPlugin.fromClass(class {
+  constructor(view) { this.scan(view); }
+  update(u) {
+    if (u.docChanged) this.scan(u.view);
+    else u.view.requestMeasure({ key: this, read: () => null, write: () => this.paint(u.view) });  // widgets redrawn
+  }
+  scan(view) {
+    const doc = view.state.doc, text = doc.toString(), b = new RangeSetBuilder(), lines = solutionLines(text);
+    const { fm } = noteMeta(text);
+    this.cls = "chalk-solution" + (lines.length && hebrewOf(fm, fm.chalk) ? " chalk-solution-he" : "");
+    this.ranges = lines.map(([a, z]) => [doc.line(a + 1).from, doc.line(z + 1).to]);
+    for (const [a, z] of lines) for (let i = a; i <= z; i++)
+      b.add(doc.line(i + 1).from, doc.line(i + 1).from, Decoration.line({ class: this.cls + (i === a ? " chalk-solution-mark" : "") }));
+    this.decorations = b.finish();
+    view.requestMeasure({ key: this, read: () => null, write: () => this.paint(view) });
+  }
+  paint(view) {
+    for (const el of view.contentDOM.querySelectorAll(":scope > .math-block")) {
+      const p = view.posAtDOM(el), on = this.ranges.some(([a, z]) => p >= a && p <= z);
+      el.classList.remove("chalk-solution", "chalk-solution-he");
+      if (on) el.classList.add(...this.cls.split(" "));
     }
   }
 }, { decorations: (p) => p.decorations });
@@ -852,6 +922,7 @@ class Chalk extends Plugin {
     } });
     this.registerEditorExtension(labelPlugin);
     this.registerEditorExtension(eqPlugin);
+    this.registerEditorExtension(solPlugin);
     this.addCommand({ id: "export-pdf", name: "Export PDF", checkCallback: (c) => this.exportCmd(c, true) });
     this.addCommand({ id: "export-pdf-questions", name: "Export PDF without solutions", checkCallback: (c) => this.exportCmd(c, false) });
     this.addCommand({ id: "set-preset", name: "Set note preset", editorCallback: (_e, view) => new PresetModal(this.app, (k) =>
@@ -862,8 +933,8 @@ class Chalk extends Plugin {
     this.addCommand({ id: "new-question", name: "New question", editorCallback: (editor) => {
       const line = editor.getCursor().line, text = editor.getLine(line);
       const rule = (text.trim() ? "\n" : "") + "\n----\n";     // blank line first, or "text\n----" is a heading
-      const md = editor.getValue(), { fm } = noteMeta(md), box = hebrewOf(fm, presetOf(fm, md)) ? "פתרון" : "Solution";
-      editor.replaceRange(rule + "\n\n> [!solution] " + box + "\n> ", { line, ch: text.length });   // the answer's box
+      const md = editor.getValue(), { fm } = noteMeta(md), mark = hebrewOf(fm, presetOf(fm, md)) ? "פתרון:" : "Solution:";
+      editor.replaceRange(rule + "\n\n" + mark + "\n", { line, ch: text.length });   // the answer starts below the marker
       editor.setCursor({ line: line + rule.split("\n").length - 1, ch: 0 });   // the line for the problem's screenshot
     } });
     this.addCommand({ id: "save-snippet", name: "Save selection as snippet", editorCallback: async (editor) => {
@@ -1316,6 +1387,7 @@ module.exports.displayTex = displayTex;
 module.exports.shapeAst = shapeAst;
 module.exports.exportPdf = exportPdf;
 module.exports.questionLabels = questionLabels;
+module.exports.solutionLines = solutionLines;
 module.exports.equationNumbers = equationNumbers;
 module.exports.readSnippets = readSnippets;
 module.exports.snippetFile = snippetFile;

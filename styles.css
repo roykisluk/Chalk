@@ -104,3 +104,11 @@ mjx-container {
 
 /* The laser button Chalk adds to Excalidraw's main toolbar: Obsidian's icon, in Excalidraw's icon colour. */
 .excalidraw .chalk-laser .ToolIcon__icon svg { color: var(--icon-fill-color); }
+
+/* Solution lines ("פתרון:" to the next ----): the PDF's box drawn on ordinary lines, so math stays live. */
+.cm-line.chalk-solution, .math-block.chalk-solution {
+	background: rgba(var(--color-blue-rgb), 0.07);
+	box-shadow: inset 3px 0 0 rgba(var(--color-blue-rgb), 0.6);
+}
+.cm-line.chalk-solution-he, .math-block.chalk-solution-he { box-shadow: inset -3px 0 0 rgba(var(--color-blue-rgb), 0.6); }
+.cm-line.chalk-solution-mark { font-weight: 600; color: var(--color-blue); }

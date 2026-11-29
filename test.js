@@ -2,7 +2,7 @@
 require("./dev/stub.js");
 const assert = require("assert");
 const { pickTerm, mathRanges, wholeEquation, renderedTerm, alignRow, rowsOf, enterEdit, mergeEdit, leaveEdit, dateName,
-  exportText, displayTex, shapeAst, questionLabels, equationNumbers,
+  exportText, displayTex, shapeAst, questionLabels, equationNumbers, solutionLines,
   readSnippets, snippetFile, putSnippet, snippetError, labelTex, labelSource } = require("./main.js");
 
 // click at the first occurrence of `at` (offset k inside it)
@@ -204,6 +204,29 @@ assert.deepStrictEqual(lab("---\nchalk: recitation\n---\n\nimg\n$$\n----\n$$\nte
 assert.deepStrictEqual(lab("---\nchalk: problem-set\nlang: en\n---\n# A\n## x\n## y\n# B\n## z"),
   ["4 Question 1.", "5 (a)", "6 (b)", "7 Question 2.", "8 (a)"]);
 assert.deepStrictEqual(lab("no front matter\n----\nx"), []);   // only notes that name their preset
+
+// Solutions marked by a "פתרון:" line: to the next ---- or heading; ---- inside $$ doesn't end it
+assert.deepStrictEqual(solutionLines("---\nchalk: recitation\n---\nq\nפתרון:\na\n$$\nx\n----\n$$\n\n----\nq2\nSolution:\nb\n\n"),
+  [[4, 9], [13, 14]]);
+assert.deepStrictEqual(solutionLines("---\nchalk: notes\n---\nפתרון:\na"), []);          // notes have no questions
+a = shapeAst({ meta: {}, blocks: [
+  { t: "Para", c: [S("q")] },
+  { t: "Para", c: [S("פתרון:"), BR, S("first")] },
+  { t: "Para", c: [S("more")] },
+  { t: "HorizontalRule" },
+  { t: "Para", c: [S("q2")] }] }, { fm: { chalk: "recitation" }, name: "R", solutions: true, images: new Map() });
+assert.deepStrictEqual(a.blocks.map((b) => b.t === "RawBlock" ? b.c[1] : b.t),
+  ["\\question", "Para", "Plain", "Para", "Para", "\\end{chalkbox}", "\\question", "Para"]);
+assert.strictEqual(a.blocks[2].c[0].c[1], "\\begin{chalkbox}[solution]{");
+assert.deepStrictEqual(a.blocks[2].c[1], S("פתרון"));
+assert.deepStrictEqual(a.blocks[3].c, [S("first")]);
+a = shapeAst({ meta: {}, blocks: [{ t: "Para", c: [S("q")] }, { t: "Para", c: [S("פתרון:")] }, { t: "Para", c: [S("a")] }] },
+  { fm: { chalk: "recitation" }, name: "R", solutions: false, images: new Map() });
+assert.deepStrictEqual(a.blocks.map((b) => b.t === "RawBlock" ? b.c[1] : b.t), ["\\question", "Para"]);   // dropped
+a = shapeAst({ meta: {}, blocks: [{ t: "Para", c: [S("q"), BR, S("פתרון:"), BR, S("a")] }] },   // no blank line before it
+  { fm: { chalk: "recitation" }, name: "R", solutions: false, images: new Map() });
+assert.deepStrictEqual(a.blocks.map((b) => b.t === "RawBlock" ? b.c[1] : b.t), ["\\question", "Para"]);
+assert.deepStrictEqual(a.blocks[1].c, [S("q")]);
 
 // On-screen equation numbers follow the PDF: one per run (pandoc paragraph), on its last block
 const eq = (md) => { const r = equationNumbers(md); return [r.hebrew, r.numbers.map((e) => md.slice(e.start, e.end) + " " + e.text)]; };

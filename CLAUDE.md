@@ -27,8 +27,11 @@ Math-o-mir-style term picking for Roy's Obsidian vault (iCloud, `iCloud~md~obsid
   recitation: `----` starts the next question ("שאלה N:"), title "פתרון תרגול N", "א." at a line start is bold;
   problem-set: `#` = question, `##` = part (א.); notes: English article. `> [!solution]` / `> [!reminder]` / other
   callouts → framed boxes. No `chalk:` key: Hebrew notes export as recitation, others as notes; the editor's
-  "שאלה N:" labels show only when the key is set. Command *New question* inserts `----`, a line for the screenshot (cursor there) and an empty
-  `> [!solution] פתרון` box ("Solution" in English notes) — Roy chose this over typing the box or a `;sol` snippet.
+  "שאלה N:" labels show only when the key is set. Command *New question* inserts `----`, a line for the screenshot (cursor there) and a `פתרון:` line
+  ("Solution:" in English notes). **Solutions:** in recitation/problem-set notes a line `פתרון:` starts the solution,
+  which runs to the next `----` or heading: the editor tints those lines (bar on the reading side) and they stay
+  ordinary lines, so math renders live; the PDF frames them like `> [!solution]` (still supported) and drops them
+  without solutions.
 - **Equation numbers (v0.5):** in notes with a `chalk:` key, each rendered `$$` block that the PDF numbers shows "(N)"
   beside it (left in Hebrew notes, as in the PDF). `equationNumbers` reuses the export's `displayParts`, so editor and
   PDF can't drift: a run = one pandoc paragraph (blank line or text ends it), one number on its last block.
@@ -295,4 +298,14 @@ Suite's), so key handling can be tested without real typing.
   written; same in `leaveEdit` (regex tolerates `>`; the text before the closing `$$` ends in "> ") and `mergeEdit`
   (blank-line test on unquoted gaps). Checked in Obsidian: Enter, "= c", Enter, Enter → every line keeps "> ", cursor
   stays in the box, 0 merror. Obsidian itself continues "> " when Enter is pressed on a text line in a callout.
+- 2026-11-29 — Roy: math in the `> [!solution]` box "doesn't render live". Obsidian's Live Preview shows a callout as
+  one widget and, once the cursor is in it (a real click — a programmatic `setCursor` without focus leaves the widget
+  drawn, which fooled the first probe), shows the whole callout as raw text. Not fixable from inside the callout →
+  Roy chose a marker line: `פתרון:` up to the next `----`/heading. Editor: `solutionLines` (shares `eachLine` with
+  `questionLabels`) + `solPlugin` line classes, and Obsidian's `.math-block` widgets get the class by `posAtDOM` (as
+  `eqPlugin`). Export: `markSolutions` turns marker + following blocks into a `> [!solution]` BlockQuote, so `callout()`
+  does the box and the drop. Trap: `טקסט\nפתרון:` (no blank line) is one pandoc paragraph → the marker is found after
+  a LineBreak and the paragraph is split. Box spacing: mdframed boxes sat flush under the text line above (pre-existing);
+  mdframed's `skipabove` then dropped the top border of a box holding an align → `\par\addvspace{6pt}` before the
+  box in `chalkbox` instead. Roy's 9 notes still export with 0 warnings (scratch, deleted).
 
