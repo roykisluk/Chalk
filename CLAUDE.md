@@ -365,5 +365,6 @@ Suite's), so key handling can be tested without real typing.
   automated review runs after (dashboard: community.obsidian.md/account/plugins/chalk). First results: fs and
   child_process flagged as *warnings* (inherent: pandoc export, .tex hashing), network/deps/obfuscation pass, and a
   *recommendation* for GitHub artifact attestations on release assets (needs releases built by a GitHub Action). New
-  versions: bump manifest + versions.json, `gh release create <ver> main.js manifest.json styles.css` — the dashboard
-  picks releases up by itself.
+  versions: bump manifest + versions.json, commit, `git tag <ver> && git push origin <ver>` →
+  `.github/workflows/release.yml` tests, releases and attests (never `gh release create` by hand: no attestation).
+  The dashboard picks releases up by itself.

@@ -1,0 +1,33 @@
+# Push a tag equal to manifest.json's version (e.g. `git tag 0.8.1 && git push origin 0.8.1`) → tests, a GitHub
+# release with main.js, manifest.json, styles.css, and artifact attestations for them (the community directory checks).
+# Run by hand with a tag to re-upload and attest an existing release.
+name: Release
+on:
+  push:
+    tags: ["*"]
+  workflow_dispatch:
+    inputs:
+      tag: { description: "Existing tag", required: true }
+permissions:
+  contents: write
+  id-token: write
+  attestations: write
+jobs:
+  release:
+    runs-on: ubuntu-latest
+    env:
+      TAG: ${{ inputs.tag || github.ref_name }}
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - uses: actions/checkout@v4
+        with: { ref: "${{ inputs.tag || github.ref }}" }
+      - run: test "$(node -p 'require("./manifest.json").version')" = "$TAG"
+      - run: node test.js
+      - uses: actions/attest-build-provenance@v2
+        with: { subject-path: "main.js, manifest.json, styles.css" }
+      - run: |
+          if gh release view "$TAG" >/dev/null 2>&1; then
+            gh release upload "$TAG" main.js manifest.json styles.css --clobber
+          else
+            gh release create "$TAG" main.js manifest.json styles.css --title "$TAG" --generate-notes
+          fi
