@@ -19,11 +19,11 @@ jobs:
       TAG: ${{ inputs.tag || github.ref_name }}
       GH_TOKEN: ${{ github.token }}
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@v7
         with: { ref: "${{ inputs.tag || github.ref }}" }
       - run: test "$(node -p 'require("./manifest.json").version')" = "$TAG"
       - run: node test.js
-      - uses: actions/attest-build-provenance@v2
+      - uses: actions/attest-build-provenance@v4
         with: { subject-path: "main.js, manifest.json, styles.css" }
       - run: |
           if gh release view "$TAG" >/dev/null 2>&1; then
