@@ -361,3 +361,9 @@ Suite's), so key handling can be tested without real typing.
   view is an ItemView; checked: strip, icons, laser, hidden tools), inline widths → CSS classes, short description.
   Not changed, may be flagged: internal `app.embedRegistry` (label editor) and `app.plugins`. A release needs the tag =
   manifest version with `main.js`, `manifest.json`, `styles.css` attached; `versions.json` maps version → minAppVersion.
+- 2026-11-30 — Submitted at community.obsidian.md (Roy ticked the policy boxes): the entry went **live at once**, the
+  automated review runs after (dashboard: community.obsidian.md/account/plugins/chalk). First results: fs and
+  child_process flagged as *warnings* (inherent: pandoc export, .tex hashing), network/deps/obfuscation pass, and a
+  *recommendation* for GitHub artifact attestations on release assets (needs releases built by a GitHub Action). New
+  versions: bump manifest + versions.json, `gh release create <ver> main.js manifest.json styles.css` — the dashboard
+  picks releases up by itself.
