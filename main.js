@@ -7,7 +7,7 @@
 // Enter on the empty row ends it. Command "Merge into one derivation" joins a run of $$ blocks.
 // Export PDF: pandoc + lualatex, by the note's preset (front matter "chalk: recitation | problem-set | notes | slides").
 const { Plugin, MarkdownView, Notice, Modal, Setting, SuggestModal, TFolder, normalizePath, loadMathJax,
-  setIcon } = require("obsidian");
+  setIcon, ItemView, PluginSettingTab } = require("obsidian");
 const { EditorView, Decoration, ViewPlugin, Direction, keymap } = require("@codemirror/view");
 const { RangeSetBuilder, Prec, EditorState } = require("@codemirror/state");
 
@@ -839,7 +839,7 @@ class SnippetModal extends Modal {
     this.titleEl.setText("Snippet");
     new Setting(c).setName("Trigger").setDesc("What you type, e.g. ;lT").addText((t) => t.setValue(s.trigger).onChange((v) => (s.trigger = v)));
     new Setting(c).setName("Replacement").setDesc("What it becomes. $0 is where the cursor lands, ${1:x} a field you Tab to.")
-      .addTextArea((t) => { t.setValue(s.replacement).onChange((v) => (s.replacement = v)); t.inputEl.rows = 4; t.inputEl.style.width = "100%"; });
+      .addTextArea((t) => { t.setValue(s.replacement).onChange((v) => (s.replacement = v)); t.inputEl.rows = 4; t.inputEl.addClass("chalk-wide"); });
     new Setting(c).setName("Options").setDesc("m = in math, t = in text, A = expand without Tab, w = only as a whole word, r = regex trigger")
       .addText((t) => t.setValue(s.options).onChange((v) => (s.options = v)));
     new Setting(c).setName("Description").addText((t) => t.setValue(s.description || "").onChange((v) => (s.description = v)));
@@ -856,7 +856,7 @@ class SnippetTable extends Modal {
   constructor(plugin, path) { super(plugin.app); this.plugin = plugin; this.path = path; this.q = ""; }
   onOpen() {
     this.titleEl.setText("Chalk snippets");
-    this.modalEl.style.width = "min(900px, 95vw)";
+    this.modalEl.addClass("chalk-table");
     const top = new Setting(this.contentEl).setDesc(this.path + ". Latex Suite reloads it a few seconds after a change.")
       .addSearch((t) => { t.setPlaceholder("Search").onChange((v) => { this.q = v.toLowerCase(); this.render(); }); setTimeout(() => t.inputEl.focus()); })
       .addButton((b) => b.setButtonText("New").onClick(() => this.edit({ trigger: ";", replacement: "", options: "mA" })));
@@ -888,12 +888,17 @@ class SnippetTable extends Modal {
 
 // ---------- Excalidraw: T = math label, Chalk strip (v0.6) ----------
 
-const INK = ["#1e1e1e", "#e03131", "#1971c2", "#2f9e44", "#6741d9", "#f08c00"];   // Roy's six stroke colours, by use
+const DEFAULTS = { dateNames: false, hideTools: false,
+  ink: "#1e1e1e #e03131 #1971c2 #2f9e44 #6741d9 #f08c00" };   // strip colours, first = axes and labels
 const DASH = { solid: "", dashed: "6 4", dotted: "1.5 3" };                         // SVG dasharray for each button
 const AXES = { up: 360, right: 400 };       // median axis lengths in Roy's 36 drawings
 const LABEL_SCALE = 1.3;                    // MathJax size next to Excalifont 20 (checked by eye)
-const svgIcon = (inner) => '<svg viewBox="0 0 24 24" width="18" height="18" fill="none" stroke="currentColor" ' +
-  'stroke-width="2" stroke-linecap="round">' + inner + "</svg>";
+// A small stroked icon: svgIcon(el, "line", {x1: …}) appends <svg><line …/></svg> to el.
+function svgIcon(el, tag, attr) {
+  const svg = el.createSvg("svg", { attr: { viewBox: "0 0 24 24", width: 18, height: 18, fill: "none",
+    stroke: "currentColor", "stroke-width": 2, "stroke-linecap": "round" } });
+  svg.createSvg(tag, { attr });
+}
 
 // An Obsidian markdown editor outside a note, so Latex Suite's snippets run in it. Obsidian has no public API for
 // this; it's the embed trick other plugins use. ponytail: internal API; if it breaks, T falls back to plain text.
@@ -913,8 +918,31 @@ function markdownEditor(app, el) {
 
 // ---------- Obsidian glue ----------
 
+class ChalkSettings extends PluginSettingTab {
+  constructor(plugin) { super(plugin.app, plugin); this.plugin = plugin; }
+  display() {
+    const p = this.plugin, s = p.settings, el = this.containerEl, save = () => p.saveSettings();
+    el.empty();
+    new Setting(el).setName("Name new notes by date")
+      .setDesc("A note created as \"Untitled\" is renamed to today's date (DD-MM-YY, then _2, _3…).")
+      .addToggle((t) => t.setValue(s.dateNames).onChange((v) => { s.dateNames = v; save(); }));
+    new Setting(el).setName("Hide Excalidraw shape tools")
+      .setDesc("Hide rectangle, diamond, ellipse, image and sticky note from Excalidraw's toolbar. Their keys still work.")
+      .addToggle((t) => t.setValue(s.hideTools).onChange((v) => {
+        s.hideTools = v; document.body.toggleClass("chalk-hide-tools", v); save(); }));
+    new Setting(el).setName("Excalidraw strip colours")
+      .setDesc("Hex colours, space-separated. The first is used for axes. Applies to drawings opened after the change.")
+      .addText((t) => t.setValue(s.ink).onChange((v) => { s.ink = v; save(); }));
+  }
+}
+
 class Chalk extends Plugin {
-  onload() {
+  async onload() {
+    const data = (await this.loadData()) || {};   // also holds export bookkeeping (exported, texHash)
+    this.settings = Object.fromEntries(Object.keys(DEFAULTS).map((k) => [k, data[k] ?? DEFAULTS[k]]));
+    this.addSettingTab(new ChalkSettings(this));
+    document.body.toggleClass("chalk-hide-tools", this.settings.hideTools);
+    this.register(() => document.body.removeClass("chalk-hide-tools"));
     this.drag = null;
     this.swallowClick = false;
     const opts = { capture: true };
@@ -942,7 +970,7 @@ class Chalk extends Plugin {
     }));
     // A note Obsidian just made as "Untitled" (New note) is named by today's date instead.
     this.app.workspace.onLayoutReady(() => this.registerEvent(this.app.vault.on("create", (f) => {
-      if (f.extension !== "md" || !/^Untitled( \d+)?$/.test(f.basename)) return;
+      if (!this.settings.dateNames || f.extension !== "md" || !/^Untitled( \d+)?$/.test(f.basename)) return;
       const dir = f.parent && !f.parent.isRoot() ? f.parent.path + "/" : "";
       const name = dateName(new Date(), (n) => !!this.app.vault.getAbstractFileByPath(dir + n + ".md"));
       this.app.fileManager.renameFile(f, dir + name + ".md");
@@ -998,10 +1026,13 @@ class Chalk extends Plugin {
     this.register(() => { this.disarm(); document.querySelectorAll(".chalk-strip, .chalk-label, .chalk-laser").forEach((el) => el.remove()); });
   }
 
+  ink() { return this.settings.ink.split(/[\s,]+/).filter((c) => /^#[0-9a-f]{3,8}$/i.test(c)); }
+  async saveSettings() { await this.saveData({ ...(await this.loadData()), ...this.settings }); }
+
   // ----- Excalidraw -----
 
   drawView() {
-    const v = this.app.workspace.activeLeaf?.view;
+    const v = this.app.workspace.getActiveViewOfType(ItemView);
     return v?.getViewType?.() === "excalidraw" && v.excalidrawAPI ? v : null;
   }
 
@@ -1080,7 +1111,7 @@ class Chalk extends Plugin {
   labelEditor(view, x, y, at, src, color, old, next) {
     color = color || view.excalidrawAPI.getAppState().currentItemStrokeColor;
     const box = document.body.createDiv({ cls: "chalk-label" });
-    box.style.left = x + "px"; box.style.top = y + "px";
+    box.setCssStyles({ left: x + "px", top: y + "px" });
     let ed;
     try { ed = markdownEditor(this.app, box.createDiv()); } catch (err) {
       box.remove(); console.error("Chalk: label editor", err);
@@ -1132,7 +1163,7 @@ class Chalk extends Plugin {
   async axes(view, p) {
     const ea = window.ExcalidrawAutomate.getAPI(view);
     try {
-      Object.assign(ea.style, { strokeColor: INK[0], strokeWidth: 2, strokeStyle: "solid",
+      Object.assign(ea.style, { strokeColor: this.ink()[0], strokeWidth: 2, strokeStyle: "solid",
         roughness: view.excalidrawAPI.getAppState().currentItemRoughness });
       ea.addLine([[p.x, p.y - AXES.up], [p.x, p.y]]);
       ea.addLine([[p.x, p.y], [p.x + AXES.right, p.y]]);
@@ -1140,7 +1171,7 @@ class Chalk extends Plugin {
     } finally { ea.destroy(); }
     const label = (sx, sy, next) => {
       const at = this.toScreen(view, sx, sy);
-      this.labelEditor(view, at.x, at.y, { x: sx, y: sy }, "", INK[0], null, next);
+      this.labelEditor(view, at.x, at.y, { x: sx, y: sy }, "", this.ink()[0], null, next);
     };
     label(p.x - 28, p.y - AXES.up - 12, () => label(p.x + AXES.right + 8, p.y - 10));
   }
@@ -1175,12 +1206,12 @@ class Chalk extends Plugin {
       b.onclick = () => run(b);
       return b;
     };
-    for (const c of INK) btn(c, { ink: c }, () => this.style(view, { strokeColor: c })).style.setProperty("--chalk-ink", c);
+    for (const c of this.ink()) btn(c, { ink: c }, () => this.style(view, { strokeColor: c })).style.setProperty("--chalk-ink", c);
     for (const [s, dash] of Object.entries(DASH))
-      btn(s, { dash: s }, () => this.style(view, { strokeStyle: s })).innerHTML =
-        svgIcon('<line x1="3" y1="12" x2="21" y2="12" stroke-dasharray="' + dash + '"/>');
-    btn("Axes: click where the origin goes", { arm: "axes" }, () => this.arm(view, "axes")).innerHTML =
-      svgIcon('<polyline points="5 3 5 19 21 19"/>');
+      svgIcon(btn(s, { dash: s }, () => this.style(view, { strokeStyle: s })), "line",
+        { x1: 3, y1: 12, x2: 21, y2: 12, "stroke-dasharray": dash });
+    svgIcon(btn("Axes: click where the origin goes", { arm: "axes" }, () => this.arm(view, "axes")), "polyline",
+      { points: "5 3 5 19 21 19" });
     this.syncStrip(view);
   }
 

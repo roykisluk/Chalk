@@ -15,7 +15,7 @@ Math-o-mir-style term picking for Roy's Obsidian vault (iCloud, `iCloud~md~obsid
   Command **Merge into one derivation**: the run of `$$` blocks around the cursor (only blank lines between) → one
   `aligned` block; refuses blocks with `\tag`/`\label` or gather/equation.
 - **Date names:** a note Obsidian creates as "Untitled…" (New note) is renamed to today, `DD-MM-YY` like Roy's notes,
-  then `_2`, `_3`… in the same folder (`dateName`). Existing notes are never renamed.
+  then `_2`, `_3`… in the same folder (`dateName`). Existing notes are never renamed. Setting, off by default (Roy's vault: on).
 - **Export PDF (v0.4):** commands *Export PDF* / *Export PDF without solutions* write `<note>.pdf` /
   `<note> - questions.pdf` next to the note and open it; an existing PDF Chalk didn't write is never overwritten. Pipeline: `exportText` (Obsidian-only markdown → pandoc
   markdown) → `pandoc -t json` → `shapeAst` (all reshaping, in JS, tested) → `pandoc -f json` + lualatex with the
@@ -351,3 +351,13 @@ Suite's), so key handling can be tested without real typing.
   **detect from text**: `hebrewOf(fm, text)` = `lang:` if set, else any Hebrew character in the note. English notes see
   no Hebrew; his 12 Hebrew notes without a `chalk:` key export as before, no front-matter edits. Known quirk: *New
   question* in a still-empty note types `Solution:` (the marker regex accepts both, so it still works).
+- 2026-11-30 — **Community plugin release (v0.8.0).** Obsidian now takes new plugins through community.obsidian.md (sign in
+  with the Obsidian account, link GitHub, automated review), not only a PR to `obsidian-releases`; that sign-in is Roy's.
+  Prep: settings tab (`ChalkSettings`): date names and hidden Excalidraw tools now **off by default** (CSS scoped under
+  `body.chalk-hide-tools`), strip colours editable — Roy's vault has both toggles on (set through `saveSettings` in his
+  Obsidian). Settings share `data.json` with `exported`/`texHash`, so `this.settings` holds only the `DEFAULTS` keys and
+  `saveSettings` merges into a fresh `loadData()` (spreading the whole data would write stale bookkeeping back).
+  Review items fixed: `innerHTML` → `createSvg`, `workspace.activeLeaf` → `getActiveViewOfType(ItemView)` (Excalidraw's
+  view is an ItemView; checked: strip, icons, laser, hidden tools), inline widths → CSS classes, short description.
+  Not changed, may be flagged: internal `app.embedRegistry` (label editor) and `app.plugins`. A release needs the tag =
+  manifest version with `main.js`, `manifest.json`, `styles.css` attached; `versions.json` maps version → minAppVersion.

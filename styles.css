@@ -42,14 +42,14 @@ mjx-container {
 .cm-line[data-chalk-eq-side="left"]::after { float: left; }
 .is-live-preview .cm-line[data-chalk-eq]::after { display: none; }  /* the widget below shows it */
 
-/* Excalidraw (v0.6). Tools Roy never used in 36 drawings; their keys (R D O N) still work. */
-.excalidraw .App-toolbar :is([data-testid="toolbar-rectangle"], [data-testid="toolbar-diamond"],
+/* Excalidraw (v0.6): setting "Hide Excalidraw shape tools". Their keys (R D O N) still work. */
+.chalk-hide-tools .excalidraw .App-toolbar :is([data-testid="toolbar-rectangle"], [data-testid="toolbar-diamond"],
 	[data-testid="toolbar-ellipse"], [data-testid="toolbar-stickynote"]),
-.excalidraw .App-toolbar .dropdown-menu-event-wrapper:has(> [title="Image & Files"]) {
+.chalk-hide-tools .excalidraw .App-toolbar .dropdown-menu-event-wrapper:has(> [title="Image & Files"]) {
 	display: none !important;
 }
 
-/* The strip: Roy's colours and dashes, axes. One click, no style panel. */
+/* The strip: colours (a setting) and dashes, axes. One click, no style panel. */
 .chalk-strip {
 	position: absolute;
 	left: 12px;
@@ -112,3 +112,6 @@ mjx-container {
 }
 .cm-line.chalk-solution-he, .math-block.chalk-solution-he { box-shadow: inset -3px 0 0 rgba(var(--color-blue-rgb), 0.6); }
 .cm-line.chalk-solution-mark { font-weight: 600; color: var(--color-blue); }
+
+.chalk-wide { width: 100%; }
+.chalk-table { width: min(900px, 95vw); }

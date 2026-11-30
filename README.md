@@ -12,7 +12,7 @@ labels. Desktop only. Right-to-left (Hebrew) notes are supported too: see [RTL s
 | **⌥ drag** over raw LaTeX | The dragged span is inserted at the cursor. |
 | **Enter** at the end of a `$$` block | The block becomes `aligned`, with `&` before the first relation, and a new `&` row opens. **Enter** on that empty row ends the derivation. **Shift+Enter** is a plain newline. |
 | ⌘P **Merge into one derivation** | The `$$` blocks around the cursor (only blank lines between them) become one `aligned` block. |
-| A new note | It is named by date: `DD-MM-YY`, then `_2`, `_3`. |
+| A new note (setting, off by default) | It is named by date: `DD-MM-YY`, then `_2`, `_3`. |
 | ⌘P **Set note preset** | Adds front matter `chalk: recitation \| problem-set \| notes \| slides`. |
 | `----` (recitation) | Starts the next question ("Question N."). In problem-set notes, `#` is a question and `##` a part. |
 | ⌘P **New question** | Inserts `----`, a line for the screenshot, and `Solution:`. |
@@ -23,7 +23,7 @@ labels. Desktop only. Right-to-left (Hebrew) notes are supported too: see [RTL s
 | **Export PDF** with `chalk: slides` | Writes `<note> slides/` with a plain beamer `.tex` and its PDF. `#` makes a section, `##` a slide, `----` an untitled slide, and a `. . .` line a pause. A `.tex` you have edited is never overwritten. |
 | ⌘P **Save selection as snippet** / **Snippets** | Saves a Latex Suite snippet (default trigger `;…`, options `mA`), or opens a searchable table with New / Edit / Delete. |
 | Excalidraw: **T**, then click | Opens a LaTeX label editor; your Latex Suite snippets work in it. **Enter** places the label in the current colour, **Esc** cancels. Double-click a label to edit it. |
-| Excalidraw strip (left edge) | Six colours and solid / dashed / dotted, for the next stroke and the selection. The axes button: click the origin, then type the y label, Enter, the x label, Enter. |
+| Excalidraw strip (left edge) | Your colours (set in Settings) and solid / dashed / dotted, for the next stroke and the selection. The axes button: click the origin, then type the y label, Enter, the x label, Enter. |
 | Excalidraw: **K** | Laser pointer (it also has a toolbar button). |
 
 ## Demos
@@ -71,8 +71,12 @@ labels. Desktop only. Right-to-left (Hebrew) notes are supported too: see [RTL s
 - [Excalidraw](https://github.com/zsviczian/obsidian-excalidraw-plugin) with **Excalidraw Extras** for LaTeX labels.
 - For PDF export: [pandoc](https://pandoc.org) and LuaLaTeX.
 
-To install, copy `main.js`, `manifest.json` and `styles.css` into `<vault>/.obsidian/plugins/chalk/` (`./install.sh`
-does this for one fixed vault), then enable Chalk under Settings → Community plugins.
+To install by hand, copy `main.js`, `manifest.json` and `styles.css` from the latest
+[release](https://github.com/roykisluk/Chalk/releases) into `<vault>/.obsidian/plugins/chalk/`, then enable Chalk
+under Settings → Community plugins.
+
+Settings → Chalk: name new notes by date, hide Excalidraw's shape tools (rectangle, diamond, ellipse, image, sticky
+note; their keys still work), and the strip's colours. The first two are off by default.
 
 From the terminal: `node dev/export.js note.md out.pdf [--no-solutions]`. To re-record the GIFs, start Obsidian with
 `--remote-debugging-port=9333` and run `node dev/demo.mjs all`.

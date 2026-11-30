@@ -1,9 +1,9 @@
 {
 	"id": "chalk",
 	"name": "Chalk",
-	"version": "0.7.0",
+	"version": "0.8.0",
 	"minAppVersion": "1.4.0",
-	"description": "Write and teach math in Obsidian: Option+click a LaTeX term to insert it, derivations without typing align, math left-to-right in Hebrew notes, and Export PDF (pandoc + LuaLaTeX) by note preset, with on-screen equation numbers and Latex Suite snippets you can save and edit.",
+	"description": "Pick LaTeX terms with Option+click, write aligned derivations, and export notes to PDF or beamer slides with pandoc.",
 	"author": "Roy Kisluk",
 	"isDesktopOnly": true
 }
