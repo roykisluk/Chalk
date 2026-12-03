@@ -1,10 +1,12 @@
 # Chalk — Obsidian plugin (formerly MathPick)
 
 Math-o-mir-style term picking for Roy's Obsidian vault (iCloud, `iCloud~md~obsidian/Documents`).
-- **Option+click** a term in raw LaTeX (Source mode, or the equation being edited) → inserted at the cursor.
 - **Option+drag** over raw text → the dragged span is inserted.
-- **Option+click a rendered equation** → the term under the click (`renderedTerm`); an operator or blank spot gives
-  the whole equation (outer `{…}` stripped).
+- **Option+click (v0.9)** raw or rendered → the *item* under the click (`itemSpan` raw, `renderedItem` rendered, both
+  through `itemRun`): the run between `+ − = , ;` at its level; a fraction part → all of it, the bar → the fraction;
+  `=` → its right side to the next relation; `+`/`−` → the signed item; a bracket, `\left`, `√` → its group; a blank spot
+  → the whole equation (outer `{…}` stripped). **Option+Cmd+click** → the old single symbol (`termSpan`/`termNode`).
+  Holding Option draws a box (`.chalk-pick`) around what a click would take; hover and click both call `pickAt`.
 - **Hebrew/RTL notes:** math stays left-to-right — in the source (CM6 bidi isolates) and rendered (`styles.css` +
   MathJax `mtextInheritFont`, so `\text{מחיר}` isn't letter-reversed).
 - **Derivations (v0.3):** Enter at the end of a `$$` block's last row wraps it in `aligned` (first time), puts `&` before
@@ -34,9 +36,10 @@ Math-o-mir-style term picking for Roy's Obsidian vault (iCloud, `iCloud~md~obsid
   ordinary lines, so math renders live; the PDF frames them like `> [!solution]` (still supported) and drops them
   without solutions. Pasting (or dropping) a screenshot into a question that has no `פתרון:` yet adds one below it, cursor
   on the line after (`pasteSolution`).
-- **Equation numbers (v0.5):** in notes with a `chalk:` key, each rendered `$$` block that the PDF numbers shows "(N)"
-  beside it (left in Hebrew notes, as in the PDF). `equationNumbers` reuses the export's `displayParts`, so editor and
-  PDF can't drift: a run = one pandoc paragraph (blank line or text ends it), one number on its last block.
+- **Equation numbers (v0.9):** none automatic. Typing `tag` in a `$$` block → `\tag{N}` (`tagEdit`, a CM6 inputHandler on
+  the "g"), N = its place among the note's numeric tags, which are renumbered in order in the same transaction. MathJax
+  refuses `\tag` inside `aligned`, so there it goes after `\end{aligned}` (`splitTag`); Enter, leaving, Merge and the
+  export all carry it there. The PDF prints every display as `align*`, a tag on the row it ends (`displayTex`).
 - **Snippets (v0.5):** *Save selection as snippet* (trigger prefilled `;`, options `mA`) and *Snippets* (searchable
   table: New / Edit / Delete). They live in `Snippets/chalk.js` (JSON behind `export default`), inside the folder Latex
   Suite loads; the first use asks Roy, copies Latex Suite's settings snippets to `Snippets/latex-suite.js` and switches
@@ -68,7 +71,7 @@ Math-o-mir-style term picking for Roy's Obsidian vault (iCloud, `iCloud~md~obsid
 - Don't edit the vault's `community-plugins.json` or plugin `data.json` while Obsidian is running —
   it holds them in memory and overwrites them. Enable/configure in the app.
 - `isDesktopOnly: true` — the vault syncs to iOS.
-- Option, not Ctrl: on a Mac Ctrl+click is right-click.
+- Option, not Ctrl: on a Mac Ctrl+click is right-click (and plain Cmd+click is CodeMirror's add-cursor).
 - **Roadmap steps chain on their own (Roy, 2026-11-29).** The roadmap (v0.4 onward) is in Google Drive
   `Transfer/Chalk/CHALK-HANDOFF.md`. When a step works, its checks pass and it's pushed, update that file's status block,
   then start the next step in a fresh Claude session yourself, without asking: from inside herdr, `herdr pane split
@@ -368,3 +371,30 @@ Suite's), so key handling can be tested without real typing.
   versions: bump manifest + versions.json, commit, `git tag <ver> && git push origin <ver>` →
   `.github/workflows/release.yml` tests, releases and attests (never `gh release create` by hand: no attestation).
   The dashboard picks releases up by itself.
+- 2026-12-03 — **Arrow keys skipped lines in recitation notes** (Roy: "mouse clicking and arrows are not functioning
+  well"). ArrowDown through his note went 17→19→20→22 and jumped whole `$$` blocks (42→52→65); with Chalk off every
+  line was visited. Bisected by unregistering one extension at a time: the question labels. Cause: the label was a
+  `display:block` `::before` inside the `.cm-line`, a box CodeMirror's height map doesn't know about, so vertical motion
+  and hit-testing drifted after the first label. Fix: a `WidgetType` from a StateField (block widgets can't come from a
+  ViewPlugin) — a block above the line, inline on a heading; padding, not margin (CM measures the border box). After:
+  the down/up sweep matches Chalk-off line for line. Plain clicks: 86 glyph positions near labels land exactly with the
+  fix — and 383/383 on 20 text lines of his note with the *old* code too, so no plain-click bug was found (Roy's
+  complaint may have been the ⌥ clicks, redone below). Open: ask him what a bad plain click looked like.
+  Test trap: CDP `Input.dispatchMouseEvent` takes CSS pixels — multiplying by Obsidian's zoom factor (1.58) made every
+  click miss. And `setCursor` scrolls *later*, so coordinates read right after it are stale: dispatch the selection
+  without scrolling, then scroll to the line you'll click.
+- 2026-12-03 — **Auto equation numbers dropped** (Roy: "make it into a snippet 'tag'"). eqPlugin, `equationNumbers`,
+  `countNumbers` and their CSS deleted; the PDF is `align*` + typed tags. MathJax: `\tag` inside `aligned` is an error
+  ("\tag not allowed in aligned environment"), after `\end{aligned}` it works → the tag lives outside. Checked live with
+  Latex Suite's default snippets: `tag` in a plain block, in an aligned row and in a callout, with a later tag renumbered.
+  Not checked: Roy's own Latex Suite snippet set (it lives in `Archive/Snippets`; none starts with "ta"/"ag").
+- 2026-12-03 — **⌥ click picks items, with a hover box** (Roy: "too specific… copy the whole item between +/- signs").
+  Rendered: MathJax's CHTML is flat inside a row — `q_{2}(1-\mu)` is `msub mo( mn mo- mi mo)` siblings — so `itemRun`
+  tracks bracket depth and treats a bracket group as part of the item next to it. A table row (`mjx-mtr`) is a level even
+  without `data-latex` (cases rows have none); `\hat{y}`/`\underbrace{…}` come as a texatom whose latex starts with `\`
+  → one atom; `{…}` texatoms are levels. Spaces are `mjx-mstyle`/`mjx-mtext` (`\;`, `\ `) and are trimmed off the ends.
+  MathJax tags a cases row as `{cases}` → `latexOf` takes the env from the equation's source. Checked in a second,
+  hidden Obsidian (own `--user-data-dir`, port 9334, window opacity 0) on a copy of Roy's 03-12-26 note: every glyph of
+  26 blocks probed; real ⌥ clicks on 3 blocks (88+30+33 glyphs) insert exactly what the hover box shows; raw clicks in
+  Source mode. Known: `\underbrace{\geq}_{…}` isn't seen as a relation, so the underbraced row is one item; `max \ \mu`
+  joins `max` to its item.

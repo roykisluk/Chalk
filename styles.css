@@ -5,42 +5,20 @@ mjx-container {
 	unicode-bidi: isolate;
 }
 
-/* Question labels from the note's preset ("שאלה 2:", "א."), so the editor reads like the exported PDF. */
-.cm-line[data-chalk-label]::before {
-	content: attr(data-chalk-label);
-	display: block;
+/* Question labels from the note's preset ("שאלה 2:", "א."), so the editor reads like the exported PDF. Padding, not
+   margin: CodeMirror measures a block widget's box, and a margin would throw its line positions off. */
+.chalk-qlabel {
 	font-weight: bold;
 	font-size: 1.15em;
-	margin-top: 0.6em;
-	unicode-bidi: plaintext;  /* "שאלה 2:" reads right-to-left even on an image or math line */
+	padding-top: 0.6em;
+	unicode-bidi: plaintext;  /* "שאלה 2:" reads right-to-left in any note */
 	text-align: start;
 }
-.cm-line.HyperMD-header[data-chalk-label]::before {
-	display: inline;
+.chalk-qlabel-inline {
 	font-size: 1em;
+	padding-top: 0;
 	margin-inline-end: 0.4em;
 }
-
-/* Equation numbers, where the PDF prints them: on the right, on the left in Hebrew notes. */
-.math-block[data-chalk-eq] {
-	position: relative;
-}
-.math-block[data-chalk-eq]::after {
-	content: attr(data-chalk-eq);
-	position: absolute;
-	bottom: 1em;
-	color: var(--text-muted);
-	direction: ltr;
-}
-.math-block[data-chalk-eq-side="right"]::after { right: 0; }
-.math-block[data-chalk-eq-side="left"]::after { left: 0; }
-.cm-line[data-chalk-eq]::after {
-	content: attr(data-chalk-eq);
-	float: right;
-	color: var(--text-muted);
-}
-.cm-line[data-chalk-eq-side="left"]::after { float: left; }
-.is-live-preview .cm-line[data-chalk-eq]::after { display: none; }  /* the widget below shows it */
 
 /* Excalidraw (v0.6): setting "Hide Excalidraw shape tools". Their keys (R D O N) still work. */
 .chalk-hide-tools .excalidraw .App-toolbar :is([data-testid="toolbar-rectangle"], [data-testid="toolbar-diamond"],
@@ -115,3 +93,13 @@ mjx-container {
 
 .chalk-wide { width: 100%; }
 .chalk-table { width: min(900px, 95vw); }
+
+/* ⌥ held over math: a box around what a click would insert. */
+.chalk-pick {
+	position: fixed;
+	z-index: var(--layer-tooltip);
+	pointer-events: none;
+	border: 1.5px solid var(--interactive-accent);
+	border-radius: 4px;
+	background: hsla(var(--interactive-accent-hsl), 0.08);
+}

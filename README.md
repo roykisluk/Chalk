@@ -8,7 +8,8 @@ labels. Desktop only. Right-to-left (Hebrew) notes are supported too: see [RTL s
 
 | Do | Get |
 |---|---|
-| **⌥ click** a term, raw or rendered | The term is inserted at the cursor, with its sub/superscripts. On rendered math, clicking an operator or a blank spot inserts the whole equation. |
+| **⌥ click** math, raw or rendered | The item under the click is inserted at the cursor: the whole product between `+`, `−`, `=` and commas (`\mu q_{2}`, `q_{2}(1-\mu)`). A numerator or denominator gives all of it; the fraction bar gives the fraction. `=` gives its right side, `+`/`−` the signed item after it, a bracket or `√` its group. Holding ⌥ draws a box around what a click would take. A blank spot gives the whole equation. |
+| **⌥⌘ click** | Just the single symbol under the click, with its sub/superscripts. |
 | **⌥ drag** over raw LaTeX | The dragged span is inserted at the cursor. |
 | **Enter** at the end of a `$$` block | The block becomes `aligned`, with `&` before the first relation, and a new `&` row opens. **Enter** on that empty row ends the derivation. **Shift+Enter** is a plain newline. |
 | ⌘P **Merge into one derivation** | The `$$` blocks around the cursor (only blank lines between them) become one `aligned` block. |
@@ -18,7 +19,7 @@ labels. Desktop only. Right-to-left (Hebrew) notes are supported too: see [RTL s
 | ⌘P **New question** | Inserts `----`, a line for the screenshot, and `Solution:`. |
 | A `Solution:` line | The solution runs to the next `----` or heading. It is tinted in the editor, framed in the PDF, and left out of the PDF without solutions. `> [!solution]` also works. |
 | Paste a screenshot into a question | `Solution:` is added below it, if the question has none yet. |
-| `$$` blocks in a note with a `chalk:` preset | "(N)" shows beside them: one number per run of blocks, on its last row, the same as in the PDF. |
+| Type `tag` in a `$$` block | It becomes `\tag{N}`, numbered in order through the note (the later tags renumber). In an `aligned` block it goes after `\end{aligned}`. Equations are otherwise unnumbered, in the editor and the PDF. |
 | ⌘P **Export PDF** / **…without solutions** | Writes `<note>.pdf` / `<note> - questions.pdf` next to the note (pandoc + LuaLaTeX). A PDF that Chalk didn't write is never overwritten. |
 | **Export PDF** with `chalk: slides` | Writes `<note> slides/` with a plain beamer `.tex` and its PDF. `#` makes a section, `##` a slide, `----` an untitled slide, and a `. . .` line a pause. A `.tex` you have edited is never overwritten. |
 | ⌘P **Save selection as snippet** / **Snippets** | Saves a Latex Suite snippet (default trigger `;…`, options `mA`), or opens a searchable table with New / Edit / Delete. |

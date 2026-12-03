@@ -8,8 +8,8 @@
 // Export PDF: pandoc + lualatex, by the note's preset (front matter "chalk: recitation | problem-set | notes | slides").
 const { Plugin, MarkdownView, Notice, Modal, Setting, SuggestModal, TFolder, normalizePath, loadMathJax,
   setIcon, ItemView, PluginSettingTab } = require("obsidian");
-const { EditorView, Decoration, ViewPlugin, Direction, keymap } = require("@codemirror/view");
-const { RangeSetBuilder, Prec, EditorState } = require("@codemirror/state");
+const { EditorView, Decoration, ViewPlugin, WidgetType, Direction, keymap } = require("@codemirror/view");
+const { RangeSetBuilder, Prec, EditorState, StateField } = require("@codemirror/state");
 
 // ---------- pure LaTeX term picker (tested in test.js) ----------
 
@@ -89,20 +89,111 @@ function readTerm(s, i) {
   return { s: i, e: j, inner };
 }
 
-// The innermost meaningful term of LaTeX string s that covers character index pos.
-function pickTerm(s, pos, from = 0, to = s.length) {
+// The innermost meaningful term of LaTeX string s that covers character index pos: [start, end] or null.
+function termSpan(s, pos, from = 0, to = s.length) {
   let i = from;
   while (i < to) {
     const t = readTerm(s, i);
     if (!t) { i++; continue; }
     if (pos >= t.s && pos < t.e) {
-      for (const [a, b] of t.inner) if (pos >= a && pos < b) { const r = pickTerm(s, pos, a, b); if (r) return r; }
-      return s.slice(t.s, t.e);
+      for (const [a, b] of t.inner) if (pos >= a && pos < b) { const r = termSpan(s, pos, a, b); if (r) return r; }
+      return [t.s, t.e];
     }
     i = t.e;
   }
   return null;
 }
+const pickTerm = (s, pos) => { const r = termSpan(s, pos); return r && s.slice(r[0], r[1]); };
+
+// ---------- items (⌥ click): what sits between + − = , — the same rule for raw LaTeX and rendered math ----------
+
+const MORE_REL = /^(:=|\\(to|gets|mapsto|sim|simeq|cong|propto|ll|gg|in|notin|subset|subseteq|supset|supseteq|lt|gt|rightarrow|leftarrow|Leftarrow|Longrightarrow|Longleftrightarrow|longrightarrow))$/;
+// A LaTeX token's role in a row: "rel" (= < \leq \iff…), "add" (+ - \pm \mp), "sep" (, ; & : \\ \quad) or null (part of an item).
+function kindOf(tok) {
+  if (/^[=<>]$/.test(tok) || REL.has(tok) || MORE_REL.test(tok)) return "rel";
+  if (/^([+\-−]|\\pm|\\mp)$/.test(tok)) return "add";
+  if (/^([,;&:]|\\\\|\\q?quad|\\begin|\\end)$/.test(tok)) return "sep";
+  return null;
+}
+
+// Items of a list of atoms (each with .kind: "rel" | "add" | "sep" | null, and .open/.close for flat brackets) →
+// [first, last] atom indices for a click on atom k, or null (the caller takes the whole equation):
+// an item → the run between signs; "=" → its right side, to the next relation; "+"/"−" → the signed item after it.
+// Flat brackets (rendered "(" … ")") make their own level: a click inside stays inside, a bracket gives the group.
+function itemRun(atoms, k) {
+  const depth = [];
+  for (let i = 0, d = 0; i < atoms.length; i++) { if (atoms[i].close) d--; depth.push(d); if (atoms[i].open) d++; }
+  const mate = (i) => {   // the matching bracket of atom i
+    const step = atoms[i].open ? 1 : -1;
+    for (let j = i + step; j >= 0 && j < atoms.length; j += step) if (depth[j] === depth[i] && (atoms[j].open || atoms[j].close)) return j;
+    return i;
+  };
+  const a = atoms[k];
+  if (a.open || a.close) { const m = mate(k); return [Math.min(k, m), Math.max(k, m)]; }
+  const d = depth[k];
+  const right = (j, stop) => {   // a bracket group next to an item belongs to it: q_2(1-\mu)
+    for (let n = j + 1; n < atoms.length && depth[n] >= d && !atoms[n].close; n = j + 1)
+      if (atoms[n].open) j = mate(n); else if (stop(atoms[n].kind)) break; else j = n;
+    return j;
+  };
+  const left = (j) => {
+    for (let n = j - 1; n >= 0 && depth[n] >= d && !atoms[n].open; n = j - 1)
+      if (atoms[n].close) j = mate(n); else if (atoms[n].kind) break; else j = n;
+    return j;
+  };
+  if (a.kind === "rel" || a.kind === "add") {
+    const end = right(k, a.kind === "rel" ? (x) => x === "rel" || x === "sep" : (x) => !!x);
+    return end === k ? null : [a.kind === "rel" ? k + 1 : k, end];
+  }
+  if (a.kind) {     // a comma or & inside brackets → the bracket group
+    for (let j = k - 1; j >= 0; j--) if (atoms[j].open && depth[j] === d - 1) return [j, mate(j)];
+    return null;
+  }
+  return [left(k), right(k, (x) => !!x)];
+}
+
+// Raw LaTeX: atoms of s[from, to): terms (readTerm), tokens with a kind, and lone characters (| ! .).
+function atomsOf(s, from, to) {
+  const out = [];
+  for (let i = from; i < to;) {
+    if (/\s/.test(s[i])) { i++; continue; }
+    let e = i + 1, kind = null;
+    if (s[i] === "\\") { e = cmdEnd(s, i); kind = kindOf(s.slice(i, e)); if (/^\\(begin|end)$/.test(s.slice(i, e)) && s[skipWs(s, e)] === "{") e = close(s, skipWs(s, e), "{", "}"); }
+    else if (s[i] === ":" && s[i + 1] === "=") { e = i + 2; kind = "rel"; }
+    else kind = kindOf(s[i]);
+    if (!kind && /^\\[,;:! ]$/.test(s.slice(i, e))) { i = e; continue; }   // a thin space is part of the item
+    const t = !kind && readTerm(s, i);
+    out.push(t ? { ...t, kind: null } : { s: i, e: Math.min(e, to), inner: [], kind });
+    i = t ? t.e : e;
+  }
+  return out;
+}
+const FRAC = /^\\[dtc]?frac\b/;
+
+// The deepest fraction part (numerator or denominator) around pos inside s[from, to) → [a, b] or null.
+function fracPart(s, pos, from, to) {
+  const t = atomsOf(s, from, to).find((x) => pos >= x.s && pos < x.e);
+  const inn = t && t.inner.find(([a, b]) => pos >= a && pos < b);
+  if (!inn) return null;
+  return fracPart(s, pos, inn[0], inn[1]) || (FRAC.test(s.slice(t.s, t.e)) ? inn : null);
+}
+
+// ⌥ click in raw LaTeX: the item under character pos → [start, end] (trimmed) or null.
+// A fraction part gives the whole numerator/denominator; \frac itself, a bracket or \sqrt gives that group.
+function itemSpan(s, pos, from = 0, to = s.length) {
+  const atoms = atomsOf(s, from, to), k = atoms.findIndex((x) => pos >= x.s && pos < x.e);
+  if (k < 0) return null;
+  const t = atoms[k], inn = t.inner.find(([a, b]) => pos >= a && pos < b);
+  if (inn) {
+    if (FRAC.test(s.slice(t.s, t.e))) return trimSpan(s, fracPart(s, pos, inn[0], inn[1]) || inn);
+    const r = itemSpan(s, pos, inn[0], inn[1]);
+    if (r) return r;
+  }
+  if (/^([({[]|\\(left|\{|sqrt|[dtc]?frac|binom)\b)/.test(s.slice(t.s, t.s + 6))) return [t.s, t.e];   // a group's own frame
+  const r = itemRun(atoms, k);
+  return r && trimSpan(s, [atoms[r[0]].s, atoms[r[1]].e]);
+}
+const trimSpan = (s, [a, b]) => { while (a < b && /\s/.test(s[a])) a++; while (b > a && /\s/.test(s[b - 1])) b--; return a < b ? [a, b] : null; };
 
 // Math ranges in a markdown doc: [{from, to}] of the LaTeX between the delimiters.
 function mathRanges(doc) {
@@ -122,7 +213,8 @@ const WRAP = /^\\begin\{(aligned|align\*?)\}([\s\S]*)\\end\{\1\}$/;   // Chalk w
 const OTHER_ENV = /\\begin\{(align|alignat|gather|equation|multline|split|eqnarray)\*?\}/;  // display envs Chalk leaves alone
 
 // Depth-0 view of a LaTeX row: braces, \left…\right and \begin…\end are skipped whole.
-// rel = index of the first relation (":=" counts from the ":"), amp = has its own "&", breaks = indices of "\\".
+// rel = index of the first relation (":=" counts from the ":"), amp = has its own "&", breaks = indices of "\\",
+// depth = the nesting left open at the end.
 function scan(s) {
   let depth = 0, rel = null, amp = false;
   const breaks = [];
@@ -148,7 +240,7 @@ function scan(s) {
     else if (depth === 0 && rel === null && /[=<>]/.test(c)) rel = c === "=" && s[j - 1] === ":" ? j - 1 : j;
     j++;
   }
-  return { rel, amp, breaks };
+  return { rel, amp, breaks, depth };
 }
 
 // One row with "&" before its first relation. A leading "&" (Chalk puts one on each new row) moves to the relation.
@@ -175,8 +267,17 @@ function rowsOf(tex) {
   return rows.filter((r) => r.replace(/^&/, "").trim());
 }
 
-const head = "$$\n\\begin{aligned}\n", tail = "\n\\end{aligned}\n$$";
-const derivation = (rows) => head + rows.map(alignRow).join(" \\\\\n") + tail;
+// A block's own \tag{…} (depth 0: MathJax refuses one inside aligned, so it sits after \end{aligned}) →
+// {body: tex without it, tag, at: where it was}; tag "" if none.
+function splitTag(tex) {
+  const re = /\s*\\tag\*?\{[^{}]*\}/g;
+  for (let m; (m = re.exec(tex));)
+    if (scan(tex.slice(0, m.index)).depth === 0) return { body: tex.slice(0, m.index) + tex.slice(m.index + m[0].length), tag: m[0].trim(), at: m.index, len: m[0].length };
+  return { body: tex, tag: "", at: tex.length, len: 0 };
+}
+
+const head = "$$\n\\begin{aligned}\n", tail = (tag) => "\n\\end{aligned}" + (tag ? " " + tag : "") + "\n$$";
+const derivation = (rows, tag) => head + rows.map(alignRow).join(" \\\\\n") + tail(tag);
 
 // A $$ block inside a callout: q = the "> " before it on its line (or ""). unquote takes it off every line of the
 // block's text, requote puts it back on every line Chalk writes.
@@ -193,7 +294,8 @@ function enterEdit(doc, pos) {
   const r = mathRanges(doc).find((m) => m.display && pos >= m.from && pos <= m.to);
   if (!r) return null;
   const q = quoteOf(doc, r.start), raw = doc.slice(r.from, r.to);
-  const tex = unquote(raw, q), k = unquote(raw.slice(0, pos - r.from), q).length, rest = tex.slice(k);
+  const { body: tex, tag, at, len } = splitTag(unquote(raw, q)), k0 = unquote(raw.slice(0, pos - r.from), q).length;
+  const k = k0 <= at ? k0 : Math.max(at, k0 - len), rest = tex.slice(k);
   const line = tex.slice(tex.lastIndexOf("\n", k - 1) + 1, k).trim();
   const wrapped = /^\\begin\{aligned\}/.test(tex.trim()) && WRAP.test(tex.trim());
   if (wrapped ? !/^\s*\\end\{aligned\}\s*$/.test(rest) : /\S/.test(rest) || OTHER_ENV.test(tex)) return null;
@@ -201,11 +303,11 @@ function enterEdit(doc, pos) {
   if (!rows.length) return null;
   if (line === "" || line === "&") {
     if (!wrapped) return null;
-    const text = requote(derivation(rows) + "\n", q);
+    const text = requote(derivation(rows, tag) + "\n", q);
     return { from: r.start, to: r.end, insert: text, cursor: r.start + text.length };
   }
   const before = requote(head + rows.map(alignRow).join(" \\\\\n") + " \\\\\n&", q);
-  return { from: r.start, to: r.end, insert: before + requote(tail, q), cursor: r.start + before.length };
+  return { from: r.start, to: r.end, insert: before + requote(tail(tag), q), cursor: r.start + before.length };
 }
 
 // The cursor left a $$ block (old → pos) whose aligned ends in Chalk's empty "&" row (Enter was never pressed on
@@ -213,7 +315,7 @@ function enterEdit(doc, pos) {
 function leaveEdit(doc, old, pos) {
   const r = mathRanges(doc).find((m) => m.display && old >= m.start && old <= m.end);
   if (!r || (pos >= r.start && pos <= r.end)) return null;
-  const tex = doc.slice(r.from, r.to), m = /[ \t]*\\\\[ \t]*\n[ \t>]*&[ \t]*(?=\n[ \t>]*\\end\{aligned\}[\s>]*$)/.exec(tex);
+  const tex = doc.slice(r.from, r.to), m = /[ \t]*\\\\[ \t]*\n[ \t>]*&[ \t]*(?=\n[ \t>]*\\end\{aligned\}(?:\s*\\tag\*?\{[^{}]*\})?[\s>]*$)/.exec(tex);
   return m && /^[\s>]*\\begin\{aligned\}/.test(tex) ? { from: r.from + m.index, to: r.from + m.index + m[0].length, insert: "" } : null;
 }
 
@@ -226,10 +328,31 @@ function mergeEdit(doc, pos) {
   const q = quoteOf(doc, ds[i].start), blank = (x, y) => !/\S/.test(unquote(doc.slice(x, y), q));
   while (a > 0 && blank(ds[a - 1].end, ds[a].start)) a--;
   while (b < ds.length - 1 && blank(ds[b].end, ds[b + 1].start)) b++;
-  const texs = ds.slice(a, b + 1).map((m) => unquote(doc.slice(m.from, m.to), q).trim());
-  if (texs.some((t) => /\\(tag|label)\b/.test(t))) return { error: "A block has \\tag or \\label, which aligned can't hold." };
+  const parts = ds.slice(a, b + 1).map((m) => splitTag(unquote(doc.slice(m.from, m.to), q).trim())), tags = parts.filter((p) => p.tag);
+  if (tags.length > 1) return { error: "Two blocks have a \\tag; one derivation takes one." };
+  const texs = parts.map((p) => p.body.trim());
+  if (texs.some((t) => /\\(tag|label)\b/.test(t))) return { error: "A block has \\tag or \\label inside, which aligned can't hold." };
   if (texs.some((t) => OTHER_ENV.test(t) && !WRAP.test(t))) return { error: "A block uses another environment (gather, equation…)." };
-  return { from: ds[a].start, to: ds[b].end, insert: requote(derivation(texs.flatMap(rowsOf)), q) };
+  return { from: ds[a].start, to: ds[b].end, insert: requote(derivation(texs.flatMap(rowsOf), tags[0]?.tag), q) };
+}
+
+// "tag" typed in a $$ block (its g about to go in at pos) → {changes} on the original doc, or null. "ta" becomes
+// \tag{N}, N its place among the note's numbered tags, which are renumbered 1, 2, 3… in order (one undo). MathJax
+// takes a \tag only at the top level, so typed inside aligned or braces it goes at the block's end. A block that
+// already has a tag keeps it (the letters are typed as they are).
+function tagEdit(doc, pos) {
+  if (!/(^|[^A-Za-z\\])ta$/.test(doc.slice(Math.max(0, pos - 3), pos))) return null;
+  const r = mathRanges(doc).find((m) => m.display && pos >= m.from && pos <= m.to);
+  if (!r) return null;
+  const tex = doc.slice(r.from, r.to);
+  if (splitTag(tex).tag) return null;
+  const inPlace = scan(tex.slice(0, pos - 2 - r.from)).depth === 0, at = inPlace ? pos : r.from + tex.replace(/[\s>]*$/, "").length;
+  const tags = [...doc.matchAll(/\\tag\{(\d+)\}/g)].map((m) => ({ from: m.index + 5, to: m.index + 5 + m[1].length, n: +m[1] }));
+  const n = tags.filter((t) => t.from < at).length + 1, changes = [];
+  tags.forEach((t, i) => { const want = i + 1 + (t.from > at ? 1 : 0); if (want !== t.n) changes.push({ from: t.from, to: t.to, insert: String(want) }); });
+  changes.push({ from: pos - 2, to: pos, insert: inPlace ? "\\tag{" + n + "}" : "" });
+  if (!inPlace) changes.push({ from: at, insert: " \\tag{" + n + "}" });
+  return { changes: changes.sort((a, b) => a.from - b.from) };
 }
 
 // A new note's name: today as DD-MM-YY (Roy's notes are named so), then _2, _3… while taken(name) says it exists.
@@ -274,67 +397,26 @@ function exportText(md) {
   return md;
 }
 
-// A run of $$ blocks → numbered LaTeX: one align, plain rows lined up at "=", one number on the last row.
-// Blocks in gather/equation/… are kept as they are. Parts: [{tex, block}], block = index of the $$ block that
-// prints tex's number (an align's last block).
-function displayParts(texs) {
+// A run of $$ blocks → LaTeX: one align*, plain rows lined up at "=". Unnumbered: a number is a \tag Roy typed
+// (the "tag" trigger), on the row it ends. Blocks in gather/equation/… are kept as they are.
+function displayTex(texs) {
   const out = [];
-  let rows = [], last = -1;
-  const flush = () => {
-    if (rows.length) out.push({ block: last, tex: "\\begin{align}\n" + rows.map((r, i) =>
-      i < rows.length - 1 && !/\\(tag|label|notag|nonumber)\b/.test(r) ? r + " \\notag" : r).join(" \\\\\n") + "\n\\end{align}" });
-    rows = [];
-  };
-  texs.forEach((t, i) => {
+  let rows = [];
+  const flush = () => { if (rows.length) out.push("\\begin{align*}\n" + rows.join(" \\\\\n") + "\n\\end{align*}"); rows = []; };
+  for (let t of texs) {
     t = t.trim();
-    if (!t) return;
+    if (!t) continue;
     if (OTHER_ENV.test(t) && !WRAP.test(t)) {
       flush();
-      out.push({ block: i, tex: /^\\begin\{(?!split)/.test(t) ? t : "\\begin{equation}\n" + t + "\n\\end{equation}" });
-    } else {
-      rows.push(...(WRAP.test(t) ? rowsOf(t) : rowsOf(t).map(alignRow)));   // align/aligned: "&" as typed
-      last = i;
+      out.push(/^\\begin\{(?!split)/.test(t) ? t : "\\begin{equation*}\n" + t + "\n\\end{equation*}");
+      continue;
     }
-  });
-  flush();
-  return out;
-}
-const displayTex = (texs) => displayParts(texs).map((p) => p.tex).join("\n");
-
-// How many numbers LaTeX prints for one display environment. A \tag'd row prints its tag (MathJax shows it too).
-function countNumbers(tex) {
-  const m = /^\\begin\{(\w+)(\*?)\}([\s\S]*)\\end\{\1\*?\}$/.exec(tex.trim());
-  if (!m || m[2]) return 0;
-  const rows = /^(equation|multline)$/.test(m[1]) ? [m[3]] : rowsOf(m[3]);
-  return rows.filter((r) => !/\\(tag|notag|nonumber)\b/.test(r)).length;
-}
-
-// On-screen equation numbers, as the PDF with solutions prints them → {hebrew, numbers: [{start, end, text: "(3)"}]}
-// for each numbered $$ block. A run is what pandoc reads as one paragraph: only line breaks (and ">") between blocks.
-function equationNumbers(md) {
-  const { fm } = noteMeta(md);
-  const preset = presetOf(fm, md), hebrew = hebrewOf(fm, md), numbers = [];
-  if (preset === "slides") return { hebrew, numbers };          // slides print math unnumbered
-  md = md.replace(/%%[\s\S]*?%%/g, (c) => c.replace(/[^\n]/g, " "));   // comments don't print
-  const ds = mathRanges(md).filter((m) => m.display);
-  const tex = (m) => {
-    const s = md.slice(m.from, m.to), lead = md.slice(md.lastIndexOf("\n", m.start - 1) + 1, m.start);
-    return /^\s*>/.test(lead) ? s.replace(/^[ \t]*(>[ \t]?)+/gm, "") : s;    // inside a callout
-  };
-  let n = 0;
-  for (let i = 0; i < ds.length;) {
-    let j = i + 1;
-    for (let gap; j < ds.length && /^[\s>]*$/.test((gap = md.slice(ds[j - 1].end, ds[j].start))) && !/\n[ \t>]*\n/.test(gap);) j++;
-    for (const p of displayParts(ds.slice(i, j).map(tex))) {
-      const c = countNumbers(p.tex);
-      if (!c) continue;
-      const m = ds[i + p.block];
-      numbers.push({ start: m.start, end: m.end, text: "(" + Array.from({ length: c }, (_, k) => n + k + 1).join("), (") + ")" });
-      n += c;
-    }
-    i = j;
+    const { body, tag } = splitTag(t), r = WRAP.test(body) ? rowsOf(body) : rowsOf(body).map(alignRow);   // align/aligned: "&" as typed
+    if (tag && r.length) r[r.length - 1] += " " + tag;
+    rows.push(...r);
   }
-  return { hebrew, numbers };
+  flush();
+  return out.join("\n");
 }
 
 const raw = (t, c) => ({ t, c: ["latex", c] });
@@ -453,7 +535,7 @@ function shapeAst(ast, o) {
   });
   let bs = blocks(PRESETS[preset].questions ? markSolutions(ast.blocks) : ast.blocks, o);
   if (o.slides) each(bs, (n) => {                   // plain beamer, for a later restyle: math unnumbered, images fit the slide
-    if (n.t === "RawInline") n.c[1] = n.c[1].replace("\\vspace{-\\baselineskip}\n", "").replace(/ \\notag/g, "").replace(/\{(align|equation)\}/g, "{$1*}");
+    if (n.t === "RawInline") n.c[1] = n.c[1].replace("\\vspace{-\\baselineskip}\n", "");
     // ponytail: every image fills a 0.7-height box (a set width is ignored); per-image sizes if sketches need them
     else if (n.t === "Image") Object.assign(n, raw("RawInline", "\\includegraphics[width=\\linewidth,height=0.7\\textheight,keepaspectratio]{" + n.c[2][0] + "}"));
   });
@@ -701,18 +783,85 @@ const WHOLE = /^mjx-(math|mtable|mtr|mlabeledtr|mtd)$/i;
 
 // LaTeX of the term under a click in rendered math, by the pickTerm rule: scripts and accents belong to
 // their base; a \left/\right fence gives its group. null → caller inserts the whole equation.
-function renderedTerm(el) {
-  let n = el && el.closest && el.closest("[data-latex]");
-  if (!n) return null;
-  for (let p = n; p && !WHOLE.test(p.tagName); p = p.parentElement)
-    if (SCRIPT.test(p.tagName) && p.hasAttribute("data-latex")) n = p;   // outermost script wins
+// From the element under the click: n = the atom it belongs to (a script or accent goes with its base), level = the
+// row or group n sits in (a \left…\right, {…}, √ or the equation itself).
+function climb(L) {
+  const inScript = (p) => {     // p sits in a script or accent box (before any level above it)
+    for (let q = p.parentElement; q; q = q.parentElement) {
+      if (/^mjx-(script|over|under)$/i.test(q.tagName)) return true;
+      if (isLevel(q) || SCRIPT.test(q.tagName)) return false;
+    }
+    return false;
+  };
+  let n = L, level = null;
+  for (let p = L.parentElement; p && !level; p = p.parentElement)
+    if (SCRIPT.test(p.tagName) || (/^mjx-texatom$/i.test(p.tagName) && /^\s*\\/.test(p.getAttribute("data-latex") || ""))) n = p;
+    else if (isLevel(p) && !inScript(p)) level = p;
+  return { n, level };
+}
+const withScript = (g) => (g.parentElement && SCRIPT.test(g.parentElement.tagName) && g.parentElement.firstElementChild === g ? g.parentElement : g);
+// ⌥⌘ click: the single symbol with its scripts; a \left/\right fence gives its group; an operator gives null.
+function termNode(el) {
+  const L = el && el.closest && el.closest("[data-latex]");
+  if (!L) return null;
+  let { n } = climb(L);
   if (/^mjx-mo$/i.test(n.tagName)) {
     const g = n.parentElement;
     if (!g || !/^\\left/.test(g.getAttribute("data-latex") || "")) return null;  // = + - … → whole equation
-    n = g;
+    n = withScript(g);
   }
-  if (WHOLE.test(n.tagName)) return null;
-  return wholeEquation(n.getAttribute("data-latex")) || null;
+  return WHOLE.test(n.tagName) ? null : n;
+}
+function renderedTerm(el) { const n = termNode(el); return (n && wholeEquation(n.getAttribute("data-latex"))) || null; }
+
+// ⌥ click on rendered math: {latex, nodes} of the item under element el (the same rule as itemSpan), or null.
+// Fractions first: inside a numerator/denominator → all of it; the bar → the whole fraction.
+// Levels: the equation, a table row (aligned, cases), and groups — {…}, \left…\right, a numerator, √.
+// A texatom for a command (\hat{y}, \underbrace{…}) is one atom, not a level.
+const isLevel = (n) => /^mjx-(math|mtr|mlabeledtr)$/i.test(n.tagName) ||
+  (/^mjx-(mrow|msqrt|mroot)$/i.test(n.tagName) && n.hasAttribute("data-latex")) || (/^mjx-texatom$/i.test(n.tagName) && /^\s*\{/.test(n.getAttribute("data-latex") || ""));
+const isSpace = (n) => /^mjx-(mspace|mtext|mstyle)$/i.test(n.tagName) && /^\\[ ,;:!]?\s*$|^\\q?quad$/.test((n.getAttribute("data-latex") || "").trim() || "\\");
+// A node's own LaTeX. MathJax tags an environment's row as "{cases}": take the env from the equation's source.
+function latexOf(n) {
+  const lx = n.getAttribute("data-latex"), env = /^\{(\w+\*?)\}$/.exec(lx.trim());
+  if (isSpace(n)) return lx.trim() === "\\" ? "\\ " : lx.trim();
+  const math = env && n.closest("mjx-math");
+  if (!math) return lx.trim();
+  const src = math.getAttribute("data-latex") || "", same = [...math.querySelectorAll("[data-latex]")].filter((x) => x.getAttribute("data-latex") === lx);
+  let at = -1;
+  for (let i = 0; i <= same.indexOf(n); i++) at = src.indexOf("\\begin{" + env[1] + "}", at + 1);
+  if (at < 0) return lx.trim();
+  const end = close(src, at, "\\begin{" + env[1] + "}", "\\end{" + env[1] + "}");
+  return src.slice(at, end);
+}
+const joinLatex = (nodes) => nodes.reduce((acc, n) => acc + spaced(acc, latexOf(n)), "").trim();
+const FENCE_OPEN = /^(\(|\[|\\\{|\\lbrace|\\langle|\\left.*)$/, FENCE_CLOSE = /^(\)|\]|\\\}|\\rbrace|\\rangle|\\right.*)$/;
+function renderedItem(el) {
+  const L = el && el.closest && el.closest("[data-latex]");
+  if (!L) return null;
+  const f = el.closest("mjx-mfrac"), part = el.closest("mjx-num, mjx-den");
+  if (f && part && f.contains(part)) { const kids = [...part.children].filter((k) => k.hasAttribute("data-latex")); return kids.length ? { latex: joinLatex(kids), nodes: kids } : null; }
+  if (f) return { latex: f.getAttribute("data-latex").trim(), nodes: [f] };
+  if (/^mjx-m(sqrt|root)$/i.test(L.tagName)) return { latex: L.getAttribute("data-latex").trim(), nodes: [L] };   // the √ sign
+  const { n, level } = climb(L);
+  if (!level) return null;
+  const atoms = [], flat = (x) => { for (const c of x.children) c.hasAttribute("data-latex") ? atoms.push(c) : flat(c); };
+  flat(level);
+  const k = atoms.findIndex((a) => a === n || a.contains(n));
+  if (k < 0) return null;
+  const info = atoms.map((a) => {
+    const lx = (a.getAttribute("data-latex") || "").trim(), mo = /^mjx-mo$/i.test(a.tagName);
+    const base = SCRIPT.test(a.tagName) && a.firstElementChild && /^mjx-mo$/i.test(a.firstElementChild.tagName) ? a.firstElementChild.getAttribute("data-latex") || "" : "";
+    return { kind: mo || /^\\q?quad$/.test(lx) ? kindOf(lx) : null, open: mo && FENCE_OPEN.test(lx), close: (mo && FENCE_CLOSE.test(lx)) || FENCE_CLOSE.test(base.trim()) };
+  });
+  if ((info[k].open || info[k].close) && /^\\left/.test(level.getAttribute("data-latex") || "")) {   // a \left…\right fence → its group
+    const g = withScript(level);
+    return { latex: g.getAttribute("data-latex").trim(), nodes: [g] };
+  }
+  const r = itemRun(info, k), nodes = r ? atoms.slice(r[0], r[1] + 1) : [];
+  while (nodes.length && isSpace(nodes[0])) nodes.shift();
+  while (nodes.length && isSpace(nodes[nodes.length - 1])) nodes.pop();
+  return nodes.length ? { latex: joinLatex(nodes), nodes } : null;
 }
 
 // ---------- editor: keep math left-to-right inside RTL lines ----------
@@ -735,44 +884,26 @@ const rtlMath = ViewPlugin.fromClass(class {
   },
 });
 
-const labelPlugin = ViewPlugin.fromClass(class {
-  constructor(view) { this.decorations = this.build(view); }
-  update(u) { if (u.docChanged) this.decorations = this.build(u.view); }
-  build(view) {
-    const b = new RangeSetBuilder(), doc = view.state.doc;
-    for (const { line, text } of questionLabels(doc.toString()))
-      b.add(doc.line(line + 1).from, doc.line(line + 1).from, Decoration.line({ attributes: { "data-chalk-label": text } }));
-    return b.finish();
+// Question labels ("שאלה 2:", "א.") as widgets CodeMirror knows about: a block above the line, inline on a heading.
+// (A display:block ::before inside the line made arrow keys skip lines and clicks land on the wrong one.)
+class LabelWidget extends WidgetType {
+  constructor(text, block) { super(); Object.assign(this, { text, block }); }
+  eq(o) { return o.text === this.text && o.block === this.block; }
+  toDOM() { return createEl(this.block ? "div" : "span", { cls: this.block ? "chalk-qlabel" : "chalk-qlabel chalk-qlabel-inline", text: this.text, attr: { dir: "auto" } }); }
+}
+function labelDecos(doc) {
+  const b = new RangeSetBuilder();
+  for (const { line, text } of questionLabels(doc.toString())) {
+    const l = doc.line(line + 1), block = !/^#/.test(l.text);
+    b.add(l.from, l.from, Decoration.widget({ widget: new LabelWidget(text, block), block, side: -1 }));
   }
-}, { decorations: (p) => p.decorations });
-
-// Equation numbers beside rendered $$ blocks, only in notes that name their preset (like the labels). Live Preview
-// draws each block as Obsidian's own widget, which no decoration reaches, so the number goes on the widget's DOM;
-// Source mode gets it on the closing $$ line.
-const eqPlugin = ViewPlugin.fromClass(class {
-  constructor(view) { this.scan(view); }
-  update(u) {
-    if (u.docChanged) this.scan(u.view);
-    else u.view.requestMeasure({ key: this, read: () => null, write: () => this.paint(u.view) });  // widgets redrawn
-  }
-  scan(view) {
-    const doc = view.state.doc, text = doc.toString(), b = new RangeSetBuilder();
-    const { hebrew, numbers } = PRESETS[noteMeta(text).fm.chalk] ? equationNumbers(text) : { numbers: [] };
-    Object.assign(this, { hebrew, numbers });
-    for (const e of numbers) b.add(doc.lineAt(e.end).from, doc.lineAt(e.end).from,
-      Decoration.line({ attributes: { "data-chalk-eq": e.text, "data-chalk-eq-side": hebrew ? "left" : "right" } }));
-    this.decorations = b.finish();
-    view.requestMeasure({ key: this, read: () => null, write: () => this.paint(view) });
-  }
-  paint(view) {
-    for (const el of view.contentDOM.querySelectorAll(":scope > .math-block")) {
-      const p = view.posAtDOM(el), e = this.numbers.find((x) => p >= x.start && p <= x.end);
-      if (!e) { el.removeAttribute("data-chalk-eq"); continue; }
-      el.setAttribute("data-chalk-eq", e.text);
-      el.setAttribute("data-chalk-eq-side", this.hebrew ? "left" : "right");
-    }
-  }
-}, { decorations: (p) => p.decorations });
+  return b.finish();
+}
+const labelField = StateField.define({   // block widgets can't come from a ViewPlugin
+  create: (st) => labelDecos(st.doc),
+  update: (v, tr) => (tr.docChanged ? labelDecos(tr.state.doc) : v),
+  provide: (f) => EditorView.decorations.from(f),
+});
 
 // Solution lines ("פתרון:" to the next ----) drawn like the PDF's box: a tint and a bar on the reading side. They stay
 // ordinary lines, so math renders live; Obsidian's $$ widgets in them get the same class.
@@ -948,6 +1079,13 @@ class Chalk extends Plugin {
     const opts = { capture: true };
     this.registerDomEvent(window, "mousedown", (e) => this.down(e), opts);
     this.registerDomEvent(window, "mouseup", (e) => this.up(e), opts);
+    const look = (e) => this.hover(e);    // the ⌥ hover box
+    this.registerDomEvent(window, "mousemove", look, { capture: true, passive: true });
+    this.registerDomEvent(window, "keydown", look, opts);
+    this.registerDomEvent(window, "keyup", look, opts);
+    this.registerDomEvent(window, "blur", () => this.box && this.box.hide());
+    this.registerDomEvent(window, "scroll", () => this.box && this.box.hide(), { capture: true, passive: true });
+    this.register(() => this.box && this.box.remove());
     this.registerDomEvent(window, "click", (e) => {
       if (this.swallowClick) { this.swallowClick = false; this.stop(e); }
     }, opts);
@@ -961,6 +1099,16 @@ class Chalk extends Plugin {
         scrollIntoView: true, userEvent: "input" });
       return true;
     } }])));
+    // "tag" in a $$ block → \tag{N}, numbered in order through the note.
+    this.registerEditorExtension(EditorView.inputHandler.of((view, from, to, text) => {
+      const sel = view.state.selection;
+      if (text !== "g" || from !== to || sel.ranges.length > 1) return false;
+      const ed = tagEdit(view.state.doc.toString(), from);
+      if (!ed) return false;
+      const changes = view.state.changes(ed.changes);
+      view.dispatch({ changes, selection: { anchor: changes.mapPos(from, 1) }, userEvent: "input" });
+      return true;
+    }));
     // Leaving a derivation by click or arrow drops its empty "&" row (the same tidy-up as Enter on that row).
     this.registerEditorExtension(EditorState.transactionFilter.of((tr) => {
       if (tr.docChanged || !tr.selection) return tr;
@@ -980,8 +1128,7 @@ class Chalk extends Plugin {
       if (ed.error) return new Notice(ed.error);
       editor.replaceRange(ed.insert, editor.offsetToPos(ed.from), editor.offsetToPos(ed.to));
     } });
-    this.registerEditorExtension(labelPlugin);
-    this.registerEditorExtension(eqPlugin);
+    this.registerEditorExtension(labelField);
     this.registerEditorExtension(solPlugin);
     this.registerEditorExtension(pastePlugin);
     this.addCommand({ id: "export-pdf", name: "Export PDF", checkCallback: (c) => this.exportCmd(c, true) });
@@ -1383,31 +1530,53 @@ class Chalk extends Plugin {
     editor.focus();
   }
 
+  // What ⌥ click at (x, y) on element t would insert: {text, rect, editor} (+ view, pos, doc on raw LaTeX), or null.
+  // ⌥ alone takes the item (between + − =); ⌥⌘ the single symbol with its scripts. The hover box and the click
+  // both ask here, so what lights up is what goes in.
+  pickAt(t, x, y, fine) {
+    const cmEl = t && t.closest && t.closest(".cm-editor");
+    if (!cmEl || t.closest(".cm-tooltip")) return null;   // Reading mode; Latex Suite's math-preview popup
+    const view = EditorView.findFromDOM(cmEl), md = this.app.workspace.getActiveViewOfType(MarkdownView);
+    if (!view || !md) return null;
+    const doc = view.state.doc.toString(), editor = md.editor;
+    const widget = t.closest(".math, .cm-embed-block");
+    if (widget) {                                       // rendered equation
+      const p = view.posAtDOM(widget), r = mathRanges(doc).find((m) => p >= m.start && p <= m.end);
+      if (!r) return null;
+      const n = fine && termNode(t), it = fine ? n && { latex: wholeEquation(n.getAttribute("data-latex")), nodes: [n] } : renderedItem(t);
+      if (it && it.latex) return { text: it.latex, rect: union(it.nodes.map((k) => k.getBoundingClientRect())), editor };
+      return { text: wholeEquation(doc.slice(r.from, r.to)), rect: (widget.querySelector("mjx-container") || widget).getBoundingClientRect(), editor };
+    }
+    const pos = this.charAt(view, x, y), r = pos != null && mathRanges(doc).find((m) => pos >= m.from && pos < m.to);
+    if (!r) return null;
+    const sp = (fine ? termSpan : itemSpan)(doc.slice(r.from, r.to), pos - r.from);
+    const [a, b] = sp ? [r.from + sp[0], r.from + sp[1]] : [r.from, r.to];
+    return { text: sp ? doc.slice(a, b) : wholeEquation(doc.slice(a, b)), rect: rangeRect(view, a, b), editor, view, pos, doc };
+  }
+
+  // The box around what ⌥ click would take, while ⌥ is held (redrawn once a frame at most).
+  hover(e) {
+    if (e) this.mouse = { x: e.clientX ?? this.mouse?.x, y: e.clientY ?? this.mouse?.y, alt: e.altKey, meta: e.metaKey };
+    if (this.raf) return;
+    this.raf = requestAnimationFrame(() => {
+      this.raf = 0;
+      const m = this.mouse, t = m && m.alt && m.x != null && document.elementFromPoint(m.x, m.y);
+      const p = t && !this.drag && this.pickAt(t, m.x, m.y, m.meta);
+      if (!p || !p.rect.width) return this.box && this.box.hide();
+      this.box = this.box || document.body.createDiv({ cls: "chalk-pick" });
+      Object.assign(this.box.style, { left: p.rect.left - 2 + "px", top: p.rect.top - 2 + "px", width: p.rect.width + 4 + "px", height: p.rect.height + 4 + "px" });
+      this.box.show();
+    });
+  }
+
   down(e) {
     if (!e.altKey || e.button !== 0) return;
-    const cmEl = e.target.closest && e.target.closest(".cm-editor");
-    if (!cmEl || e.target.closest(".cm-tooltip")) return; // Reading mode; Latex Suite's math-preview popup
-    const view = EditorView.findFromDOM(cmEl);
-    const md = this.app.workspace.getActiveViewOfType(MarkdownView);
-    if (!view || !md) return;
-    const doc = view.state.doc.toString();
-
-    const widget = e.target.closest(".math, .cm-embed-block");
-    if (widget) {                                       // rendered equation → term under the click
-      const p = view.posAtDOM(widget);
-      const r = mathRanges(doc).find((m) => p >= m.start && p <= m.end);
-      if (!r) return;
-      this.stop(e); this.swallowClick = true;
-      this.target = md.editor;
-      this.insert(renderedTerm(e.target) || wholeEquation(doc.slice(r.from, r.to)));
-      return;
-    }
-
-    const pos = this.charAt(view, e);
-    if (pos == null || !mathRanges(doc).some((m) => pos >= m.from && pos < m.to)) return;
+    const p = this.pickAt(e.target, e.clientX, e.clientY, e.metaKey);
+    if (!p) return;
     this.stop(e); this.swallowClick = true;
-    this.target = md.editor;
-    this.drag = { view, doc, pos, x: e.clientX, y: e.clientY };
+    this.target = p.editor;
+    if (p.view) this.drag = { ...p, x: e.clientX, y: e.clientY };   // raw LaTeX: a drag takes the span instead
+    else this.insert(p.text);
   }
 
   up(e) {
@@ -1415,25 +1584,29 @@ class Chalk extends Plugin {
     if (!d) return;
     this.drag = null;
     this.stop(e);
-    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4) {
-      const r = mathRanges(d.doc).find((m) => d.pos >= m.from && d.pos < m.to);
-      const t = pickTerm(d.doc.slice(r.from, r.to), d.pos - r.from);
-      this.insert(t);
-    } else {
-      const p2 = d.view.posAtCoords({ x: e.clientX, y: e.clientY });
-      if (p2 == null) return;
-      this.insert(d.doc.slice(Math.min(d.pos, p2), Math.max(d.pos, p2)).trim());
-    }
+    if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4) return this.insert(d.text);
+    const p2 = d.view.posAtCoords({ x: e.clientX, y: e.clientY });
+    if (p2 != null) this.insert(d.doc.slice(Math.min(d.pos, p2), Math.max(d.pos, p2)).trim());
   }
 
   // Index of the character under the mouse (posAtCoords gives the nearest gap between chars).
-  charAt(view, e) {
-    let pos = view.posAtCoords({ x: e.clientX, y: e.clientY });
+  charAt(view, x, y) {
+    let pos = view.posAtCoords({ x, y });
     if (pos == null) return null;
     const c = view.coordsAtPos(pos);
-    if (c && e.clientX < c.left && pos > 0) pos--;
+    if (c && x < c.left && pos > 0) pos--;
     return pos;
   }
+}
+
+const union = (rs) => rs.reduce((u, r) => (u ? new DOMRect(Math.min(u.left, r.left), Math.min(u.top, r.top),
+  Math.max(u.right, r.right) - Math.min(u.left, r.left), Math.max(u.bottom, r.bottom) - Math.min(u.top, r.top)) : r), null);
+function rangeRect(view, a, b) {   // screen box of doc[a, b)
+  try {
+    const s = view.domAtPos(a), e = view.domAtPos(b), r = document.createRange();
+    r.setStart(s.node, s.offset); r.setEnd(e.node, e.offset);
+    return r.getBoundingClientRect();
+  } catch { return new DOMRect(); }
 }
 
 // x^\alpha + y would read as \alphay: a term starting with a letter after a control word gets a space.
@@ -1442,14 +1615,17 @@ function spaced(before, text) { return /\\[A-Za-z]+$/.test(before) && /^[A-Za-z]
 module.exports = Chalk;
 module.exports.spaced = spaced;
 module.exports.pickTerm = pickTerm;
+module.exports.itemSpan = itemSpan;
 module.exports.mathRanges = mathRanges;
 module.exports.wholeEquation = wholeEquation;
 module.exports.renderedTerm = renderedTerm;
+module.exports.renderedItem = renderedItem;
 module.exports.alignRow = alignRow;
 module.exports.rowsOf = rowsOf;
 module.exports.enterEdit = enterEdit;
 module.exports.mergeEdit = mergeEdit;
 module.exports.leaveEdit = leaveEdit;
+module.exports.tagEdit = tagEdit;
 module.exports.dateName = dateName;
 module.exports.exportText = exportText;
 module.exports.displayTex = displayTex;
@@ -1458,7 +1634,6 @@ module.exports.exportPdf = exportPdf;
 module.exports.questionLabels = questionLabels;
 module.exports.solutionLines = solutionLines;
 module.exports.pasteSolution = pasteSolution;
-module.exports.equationNumbers = equationNumbers;
 module.exports.readSnippets = readSnippets;
 module.exports.snippetFile = snippetFile;
 module.exports.putSnippet = putSnippet;

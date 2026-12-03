@@ -1,8 +1,8 @@
 // Parser check: node test.js  (stubs Obsidian's modules; tests the pure functions only)
 require("./dev/stub.js");
 const assert = require("assert");
-const { pickTerm, mathRanges, wholeEquation, renderedTerm, alignRow, rowsOf, enterEdit, mergeEdit, leaveEdit, dateName,
-  exportText, displayTex, shapeAst, questionLabels, equationNumbers, solutionLines, pasteSolution,
+const { pickTerm, itemSpan, renderedItem, mathRanges, wholeEquation, renderedTerm, alignRow, rowsOf, enterEdit, mergeEdit, leaveEdit, dateName,
+  exportText, displayTex, shapeAst, questionLabels, solutionLines, tagEdit, pasteSolution,
   readSnippets, snippetFile, putSnippet, snippetError, labelTex, labelSource, spaced } = require("./main.js");
 
 // click at the first occurrence of `at` (offset k inside it)
@@ -47,7 +47,7 @@ assert.strictEqual(wholeEquation(doc.slice(r[2].from, r[2].to)), String.raw`\del
 const esc = String.raw`costs \$5 and $x$, and $a \$ b$`;
 assert.deepStrictEqual(mathRanges(esc).map((m) => esc.slice(m.from, m.to)), ["x", String.raw`a \$ b`]);
 
-// rendered side: a fake MathJax 4 tree for  y^{1-\alpha} + \left(I - p_x\right)  (same tags and data-latex as real output)
+// rendered side: a fake MathJax 4 tree (scripts sit in an mjx-script box, as in real CHTML output) for  y^{1-\alpha} + \left(I - p_x\right)  (same tags and data-latex as real output)
 const el = (tag, latex, ...kids) => {
   const n = { tagName: tag.toUpperCase(), parentElement: null, attrs: latex == null ? {} : { "data-latex": latex },
     getAttribute: (k) => n.attrs[k] ?? null, hasAttribute: (k) => k in n.attrs,
@@ -57,8 +57,8 @@ const el = (tag, latex, ...kids) => {
 };
 const alpha = el("mjx-mi", String.raw`\alpha`), y = el("mjx-mi", "y"), plus = el("mjx-mo", "+");
 const x = el("mjx-mi", "x"), lf = el("mjx-mo", String.raw`\left(`), glyph = el("mjx-c", null);
-const ysup = el("mjx-msup", String.raw`y^{1-\alpha}`, y, el("mjx-TeXAtom", "{1-\\alpha}", el("mjx-mn", "1"), el("mjx-mo", "-"), alpha));
-const px = el("mjx-msub", "p_x", el("mjx-mi", "p"), x);
+const ysup = el("mjx-msup", String.raw`y^{1-\alpha}`, y, el("mjx-script", null, el("mjx-TeXAtom", "{1-\\alpha}", el("mjx-mn", "1"), el("mjx-mo", "-"), alpha)));
+const px = el("mjx-msub", "p_x", el("mjx-mi", "p"), el("mjx-script", null, x));
 const I = el("mjx-mi", "I", glyph);
 const grp = el("mjx-mrow", String.raw`\left(I - p_x\right)`, lf, I, el("mjx-mo", "-"), px, el("mjx-mo", String.raw`\right)`));
 el("mjx-math", String.raw`y^{1-\alpha} + \left(I - p_x\right)`, ysup, plus, grp);
@@ -68,6 +68,38 @@ assert.strictEqual(renderedTerm(x), "p_x");                            // subscr
 assert.strictEqual(renderedTerm(glyph), "I");                          // char box inside mjx-mi
 assert.strictEqual(renderedTerm(lf), String.raw`\left(I - p_x\right)`);  // fence → group
 assert.strictEqual(renderedTerm(plus), null);                          // operator → caller uses whole equation
+
+// ⌥ click items, raw: between + − = , ; "=" → its right side; a sign → the signed item; fraction parts whole
+const it = (s, at, k = 0) => { const r = itemSpan(s, s.indexOf(at) + k); return r && s.slice(...r); };
+const row = String.raw`-5\mu+5-q_{2}-5\mu+\mu q_{2}-2+2\mu &=0`;
+assert.deepStrictEqual([it(row, String.raw`\mu q`), it(row, "q_{2}", 2), it(row, "5"), it(row, "-"), it(row, "+"), it(row, "="), it(row, "&")],
+  [String.raw`\mu q_{2}`, "q_{2}", String.raw`5\mu`, String.raw`-5\mu`, "+5", "0", null]);
+const fr = String.raw`q_{2} &=\frac{3-8\mu}{1-\mu}= 3- \frac{5\mu}{1-\mu}`;
+assert.deepStrictEqual([it(fr, "8"), it(fr, "1-"), it(fr, String.raw`\frac`), it(fr, "=", 0), it(fr, "= 3"), it(fr, "3- ")],
+  [String.raw`3-8\mu`, String.raw`1-\mu`, String.raw`\frac{3-8\mu}{1-\mu}`, String.raw`\frac{3-8\mu}{1-\mu}`, String.raw`3- \frac{5\mu}{1-\mu}`, "3"]);
+const pa = String.raw`q_{2}(1-\mu) = \left( \frac{50}{c} \right)^{2} + \sqrt{ q }c + \frac{\frac{a}{b}+c}{d}`;
+assert.deepStrictEqual([it(pa, "q"), it(pa, "("), it(pa, "1"), it(pa, ")"), it(pa, "50"), it(pa, String.raw`\left`), it(pa, String.raw`\sqrt`), it(pa, " q ", 1), it(pa, "}c", 1), it(pa, "{a}", 1), it(pa, "+c", 1)],
+  [String.raw`q_{2}(1-\mu)`, String.raw`(1-\mu)`, "1", String.raw`(1-\mu)`, "50", String.raw`\left( \frac{50}{c} \right)^{2}`, String.raw`\sqrt{ q }`, "q", String.raw`\sqrt{ q }c`, "a", String.raw`\frac{a}{b}+c`]);
+assert.strictEqual(it(String.raw`u_{1}(q_{1},T_{1}) \geq 0`, ","), String.raw`(q_{1},T_{1})`);   // a comma in brackets → the group
+
+// ⌥ click items, rendered: a fake MathJax 4 tree for  q_{2}(1-\mu) = \frac{3-8\mu}{1-\mu}
+const dom = (tag, latex, ...kids) => {
+  const n = el(tag, latex, ...kids);
+  Object.assign(n, { children: kids, firstElementChild: kids[0] || null,
+    contains: (x) => { for (let p = x; p; p = p.parentElement) if (p === n) return true; return false; },
+    closest: (sel) => { for (let p = n; p; p = p.parentElement) if (sel === "[data-latex]" ? p.hasAttribute("data-latex") : sel.split(", ").includes(p.tagName.toLowerCase())) return p; return null; } });
+  return n;
+};
+const mo = (x) => dom("mjx-mo", x), mi = (x) => dom("mjx-mi", x), mn = (x) => dom("mjx-mn", x);
+const two = mn("2"), qsub = dom("mjx-msub", "q_{2}", mi("q"), dom("mjx-script", null, dom("mjx-texatom", "{2}", two)));
+const one = mn("1"), mu = mi("\\mu"), minus = mo("-"), lp = mo("("), eq = mo("=");
+const eight = mn("8"), num = dom("mjx-mrow", "3-8\\mu", mn("3"), mo("-"), eight, mi("\\mu"));
+const bar = dom("mjx-line", null), den = dom("mjx-mrow", "1-\\mu", mn("1"), mo("-"), mi("\\mu"));
+const frac = dom("mjx-mfrac", "\\frac{3-8\\mu}{1-\\mu}", dom("mjx-frac", null, dom("mjx-num", null, num), dom("mjx-dbox", null, bar, dom("mjx-den", null, den))));
+dom("mjx-math", "x", qsub, lp, one, minus, mu, mo(")"), eq, frac);
+const ri = (n) => renderedItem(n)?.latex ?? null;
+assert.deepStrictEqual([ri(two), ri(one), ri(mu), ri(minus), ri(lp), ri(eq), ri(eight), ri(bar), ri(den.children[2])],
+  ["q_{2}(1-\\mu)", "1", "\\mu", "-\\mu", "(1-\\mu)", "\\frac{3-8\\mu}{1-\\mu}", "3-8\\mu", "\\frac{3-8\\mu}{1-\\mu}", "1-\\mu"]);
 
 // derivations: & before the first depth-0 relation
 const R = String.raw;
@@ -138,7 +170,8 @@ const md = "intro\n$$a = b$$\n\n$$= c$$\n$$\n\\begin{align}\n\\\\\nc &= d\n\\end
 const m = mergeEdit(md, md.indexOf("= c"));
 assert.strictEqual(md.slice(0, m.from) + m.insert + md.slice(m.to),
   "intro\n$$\n\\begin{aligned}\na &= b \\\\\n&= c \\\\\nc &= d\n\\end{aligned}\n$$\nstep 2\n$$e = f$$");
-assert.ok(mergeEdit("$$a = b \\tag{1}$$\n$$= c$$", 2).error);
+assert.strictEqual(mergeEdit("$$a = b \\tag{1}$$\n$$= c$$", 2).insert, "$$\n\\begin{aligned}\na &= b \\\\\n&= c\n\\end{aligned} \\tag{1}\n$$");
+assert.ok(mergeEdit("$$a = b \\tag{1}$$\n$$= c \\tag{2}$$", 2).error);
 assert.ok(mergeEdit("no math", 2).error);
 
 // Export: Obsidian markdown → what pandoc reads
@@ -147,14 +180,32 @@ assert.strictEqual(exportText("---\nchalk: notes\n---\nA %%hidden%%\n![[a b.png|
 assert.strictEqual(exportText("$$\nx\n$$\n---\nnext"), "$$\nx\n$$\n\n---\nnext");          // a rule, not a setext heading
 assert.strictEqual(exportText("$$\na\n\nb\n$$"), "$$\na\nb\n$$");                           // blank line inside $$
 
-// Export: a run of $$ blocks → one align, number on the last row only
-assert.strictEqual(displayTex(["a = b", "= c"]), "\\begin{align}\na &= b \\notag \\\\\n&= c\n\\end{align}");
+// Export: a run of $$ blocks → one align*, unnumbered; a typed \tag numbers the row it ends
+assert.strictEqual(displayTex(["a = b", "= c"]), "\\begin{align*}\na &= b \\\\\n&= c\n\\end{align*}");
 assert.strictEqual(displayTex(["\\begin{align}\n \\\\\n & \\pi = x = \\\\\n & 6\n\\end{align}"]),  // Roy's stray \; & as typed
-  "\\begin{align}\n& \\pi = x = \\notag \\\\\n& 6\n\\end{align}");
-assert.strictEqual(displayTex(["a = b \\label{e}", "c = d"]), "\\begin{align}\na &= b \\label{e} \\\\\nc &= d\n\\end{align}");
+  "\\begin{align*}\n& \\pi = x = \\\\\n& 6\n\\end{align*}");
+assert.strictEqual(displayTex(["\\begin{aligned}\na &= b \\\\\n&= c\n\\end{aligned} \\tag{2}", "d = e \\tag{3}"]),
+  "\\begin{align*}\na &= b \\\\\n&= c \\tag{2} \\\\\nd &= e \\tag{3}\n\\end{align*}");     // tag after aligned → its last row
 assert.strictEqual(displayTex(["x = 1", "\\begin{gather} y \\end{gather}"]),
-  "\\begin{align}\nx &= 1\n\\end{align}\n\\begin{gather} y \\end{gather}");
-assert.strictEqual(displayTex(["\\begin{split} a &= b \\end{split}"]), "\\begin{equation}\n\\begin{split} a &= b \\end{split}\n\\end{equation}");
+  "\\begin{align*}\nx &= 1\n\\end{align*}\n\\begin{gather} y \\end{gather}");
+assert.strictEqual(displayTex(["\\begin{split} a &= b \\end{split}"]), "\\begin{equation*}\n\\begin{split} a &= b \\end{split}\n\\end{equation*}");
+
+// "tag" → \tag{N}, numbered in order; in aligned it goes after \end{aligned}
+const tg = (d) => { const at = d.indexOf("|"); d = d.replace("|", ""); const e = tagEdit(d, at); if (!e) return null;
+  for (const c of [...e.changes].reverse()) d = d.slice(0, c.from) + c.insert + d.slice(c.to ?? c.from); return d; };
+assert.strictEqual(tg("$$x = 1 ta|$$"), "$$x = 1 \\tag{1}$$");
+assert.strictEqual(tg("$$a \\tag{1}$$ $$x ta|$$ $$b \\tag{2}$$ $$c \\tag{7}$$"), "$$a \\tag{1}$$ $$x \\tag{2}$$ $$b \\tag{3}$$ $$c \\tag{4}$$");
+assert.strictEqual(tg("$$\n\\begin{aligned}\na &= b ta|\n\\end{aligned}\n$$"), "$$\n\\begin{aligned}\na &= b \n\\end{aligned} \\tag{1}\n$$");
+assert.strictEqual(tg("> $$\n> \\begin{aligned}\n> a &= ta|\n> \\end{aligned}\n> $$"), "> $$\n> \\begin{aligned}\n> a &= \n> \\end{aligned} \\tag{1}\n> $$");
+assert.strictEqual(tg("$$x \\tag{1} ta|$$"), null);       // one tag per block
+assert.strictEqual(tg("$x ta|$"), null);                   // inline math takes no tag
+assert.strictEqual(tg("$$\\beta = sta|$$"), null);         // part of a word
+assert.strictEqual(tg("$$\\ta|$$"), null);
+// Enter and leaving keep the tag after \end{aligned}
+const ent = (d) => { const [x, c] = at(d), e = enterEdit(x, c); const [y, k] = apply(x, e); return y.slice(0, k) + "|" + y.slice(k); };
+assert.strictEqual(ent("$$\nx = 1 \\tag{1}|\n$$"), "$$\n\\begin{aligned}\nx &= 1 \\\\\n&|\n\\end{aligned} \\tag{1}\n$$");
+assert.strictEqual(ent("$$\n\\begin{aligned}\nx &= 1 \\\\\n&|\n\\end{aligned} \\tag{1}\n$$"), "$$\n\\begin{aligned}\nx &= 1\n\\end{aligned} \\tag{1}\n$$\n|");
+assert.ok(leaveEdit("$$\n\\begin{aligned}\nx &= 1 \\\\\n&\n\\end{aligned} \\tag{1}\n$$\nafter", 30, 61));
 
 // Export: the AST — questions at ----, part letters bold, solutions on/off, missing images
 const S = (c) => ({ t: "Str", c }), M = (c) => ({ t: "Math", c: [{ t: "DisplayMath" }, c] }), BR = { t: "LineBreak" };
@@ -168,7 +219,7 @@ let a = shapeAst(note(), { fm, name: "T4", solutions: true, images: new Map([["g
 assert.deepStrictEqual(a.blocks.map((b) => b.t === "RawBlock" ? b.c[1] : b.t),
   ["\\question", "Para", "\\question", "Plain", "Para", "\\end{chalkbox}", "Para"]);   // two rules in a row: one question
 assert.deepStrictEqual(a.blocks[1].c.map((x) => x.t), ["Strong", "RawInline", "Str"]);
-assert.strictEqual(a.blocks[1].c[1].c[1], "\\begin{align}\nx &= 1 \\notag \\\\\n&= 2\n\\end{align}");
+assert.strictEqual(a.blocks[1].c[1].c[1], "\\begin{align*}\nx &= 1 \\\\\n&= 2\n\\end{align*}");
 assert.strictEqual(a.blocks[3].c[0].c[1], "\\begin{chalkbox}[solution]{");
 assert.deepStrictEqual(a.blocks[3].c[1], S("Full"));
 assert.strictEqual(a.blocks[6].c[0].t, "Code");                                         // missing image → placeholder
@@ -202,7 +253,6 @@ assert.strictEqual(a.blocks[a.blocks.length - 1].c[0].c[1], "\\includegraphics[w
 assert.deepStrictEqual([a.meta.questions.c, a.meta.hebrew.c], [false, false]);
 assert.strictEqual(exportText("a\n. . .\nb"), "a\n\n. . .\n\nb");                      // a pause is its own paragraph
 assert.deepStrictEqual(questionLabels("---\nchalk: slides\n---\n# A\n## x"), []);
-assert.deepStrictEqual(equationNumbers("---\nchalk: slides\n---\n$$a = b$$").numbers, []);
 
 // Editor labels
 const lab = (md) => questionLabels(md).map((l) => l.line + " " + l.text);
@@ -248,16 +298,6 @@ assert.strictEqual(ps(RC + "----\n|\n\nפתרון:\n", shot), null);            
 assert.ok(ps(RC + "פתרון:\nold\n----\n|", shot));                                             // that one belongs to the last question
 assert.strictEqual(ps(RC + "|", "![[notes.md]]"), null);                                      // not an image
 assert.strictEqual(ps("---\nchalk: notes\n---\n|", shot), null);                              // notes have no questions
-
-// On-screen equation numbers follow the PDF: one per run (pandoc paragraph), on its last block
-const eq = (md) => { const r = equationNumbers(md); return [r.hebrew, r.numbers.map((e) => md.slice(e.start, e.end) + " " + e.text)]; };
-assert.deepStrictEqual(eq("---\nchalk: notes\n---\n$$a = b$$\n$$= c$$\n\n$$d = e$$\ntext $$f$$ more"),
-  [false, ["$$= c$$ (1)", "$$d = e$$ (2)", "$$f$$ (3)"]]);          // a blank line or text starts a new run
-assert.deepStrictEqual(eq("$$x \\tag{A}$$\n\n$$y \\notag$$\n\n$$\\begin{gather} a \\\\ b \\notag \\\\ c \\end{gather}$$\n\n" +
-  "$$\\begin{equation*} z \\end{equation*}$$\n\n$$\\begin{aligned} p &= q \\\\ &= r \\end{aligned}$$"),
-  [false, ["$$\\begin{gather} a \\\\ b \\notag \\\\ c \\end{gather}$$ (1), (2)", "$$\\begin{aligned} p &= q \\\\ &= r \\end{aligned}$$ (3)"]]);
-assert.deepStrictEqual(eq("שלום\n> [!solution]\n> $$\n> a = b\n> $$\n> $$= c$$\n>\n> $$d$$\n%% $$hidden$$ %%"),
-  [true, ["$$= c$$ (1)", "$$d$$ (2)"]]);                            // callout lines; ">" blank line; comments don't print
 
 // Snippets: Chalk's file round-trips, and Latex Suite (which runs it as a JS module) reads the same list
 const sn = [{ trigger: ";lT", replacement: String.raw`\lambda_{T}^{uv}(\theta)`, options: "mA" },
