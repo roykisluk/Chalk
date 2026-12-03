@@ -256,15 +256,25 @@ function alignRow(row) {
   return t.slice(0, rel).trimEnd() + " &" + t.slice(rel);
 }
 
-// Rows of a block's LaTeX: unwraps aligned/align, splits at top-level \\, drops empty rows (the stray leading \\).
-function rowsOf(tex) {
+// Rows of a block's LaTeX: unwraps aligned/align, splits at top-level \\. rowsOf drops empty rows (a stray \\,
+// Chalk's "&" row); allRows keeps them.
+function allRows(tex) {
   tex = tex.trim();
   const w = WRAP.exec(tex);
   if (w) tex = w[2];
   const rows = [];
   let a = 0;
   for (const b of [...scan(tex).breaks, tex.length]) { rows.push(tex.slice(a, b).trim()); a = b + 2; }
-  return rows.filter((r) => r.replace(/^&/, "").trim());
+  return rows;
+}
+const emptyRow = (r) => !r.replace(/^&/, "").trim();
+const rowsOf = (tex) => allRows(tex).filter((r) => !emptyRow(r));
+
+// Rows lined up at their relation — unless the block is lined up on the left (rows start with "&" and a term, as
+// Roy types lists of constraints): its first row does, or two rows do. Chalk never puts "&" on a first row.
+function alignRows(rows) {
+  const left = (r) => { const t = r.trim(); return t.startsWith("&") && !!t.slice(1).trim() && scan(t.slice(1).trim()).rel !== 0; };
+  return rows.length && (left(rows[0]) || rows.filter(left).length >= 2) ? rows.map((r) => r.trim()) : rows.map(alignRow);
 }
 
 // A block's own \tag{…} (depth 0: MathJax refuses one inside aligned, so it sits after \end{aligned}) →
@@ -277,7 +287,7 @@ function splitTag(tex) {
 }
 
 const head = "$$\n\\begin{aligned}\n", tail = (tag) => "\n\\end{aligned}" + (tag ? " " + tag : "") + "\n$$";
-const derivation = (rows, tag) => head + rows.map(alignRow).join(" \\\\\n") + tail(tag);
+const derivation = (rows, tag) => head + alignRows(rows).join(" \\\\\n") + tail(tag);
 
 // A $$ block inside a callout: q = the "> " before it on its line (or ""). unquote takes it off every line of the
 // block's text, requote puts it back on every line Chalk writes.
@@ -288,35 +298,49 @@ function quoteOf(doc, start) {
 const unquote = (s, q) => (q ? s.replace(/\n[ \t]*(?:>[ \t]?)*/g, "\n") : s);
 const requote = (s, q) => (q ? s.replace(/\n/g, "\n" + q) : s);
 
-// Enter inside a $$ block, at the end of its last row → {from, to, insert, cursor}, or null for a plain Enter.
-// Wraps the block in aligned the first time; Enter on an empty last row ends the derivation below the block.
+// Enter inside a $$ block at the end of a row → {from, to, insert, cursor}, or null for a plain Enter.
+// Last row: wraps the block in aligned the first time and opens a new "&" row. A middle row of a derivation: a new
+// "&" row below it. An empty row: ends the derivation below the block.
 function enterEdit(doc, pos) {
   const r = mathRanges(doc).find((m) => m.display && pos >= m.from && pos <= m.to);
   if (!r) return null;
   const q = quoteOf(doc, r.start), raw = doc.slice(r.from, r.to);
   const { body: tex, tag, at, len } = splitTag(unquote(raw, q)), k0 = unquote(raw.slice(0, pos - r.from), q).length;
-  const k = k0 <= at ? k0 : Math.max(at, k0 - len), rest = tex.slice(k);
+  let k = k0 <= at ? k0 : Math.max(at, k0 - len);
+  k += /^[ \t]*(\}[ \t]*)*/.exec(tex.slice(k))[0].length;   // still inside \frac{…}{…|} at the end of the row: same as after it
+  const rest = tex.slice(k), restLine = rest.split("\n")[0];
   const line = tex.slice(tex.lastIndexOf("\n", k - 1) + 1, k).trim();
   const wrapped = /^\\begin\{aligned\}/.test(tex.trim()) && WRAP.test(tex.trim());
-  if (wrapped ? !/^\s*\\end\{aligned\}\s*$/.test(rest) : /\S/.test(rest) || OTHER_ENV.test(tex)) return null;
+  const last = /^\s*\\end\{aligned\}\s*$/.test(rest);
+  const midRow = wrapped && !last && /^[ \t]*(\\\\)?[ \t]*$/.test(restLine) && /\\\\\s*$/.test(line + restLine) && !/\\begin\{aligned\}$/.test(line);
+  if (wrapped ? !last && !midRow : /\S/.test(rest) || OTHER_ENV.test(tex)) return null;
   const rows = rowsOf(tex);
   if (!rows.length) return null;
-  if (line === "" || line === "&") {
+  if (emptyRow(line.replace(/\\\\$/, ""))) {
     if (!wrapped) return null;
     const text = requote(derivation(rows, tag) + "\n", q);
     return { from: r.start, to: r.end, insert: text, cursor: r.start + text.length };
   }
-  const before = requote(head + rows.map(alignRow).join(" \\\\\n") + " \\\\\n&", q);
+  if (midRow) {                                         // a new row below this one; the rest stays as typed
+    const end = pos + (k - Math.min(k0, k)) + restLine.length, ins = "\n" + q + "&";
+    return { from: end, to: end, insert: ins + " \\\\", cursor: end + ins.length };
+  }
+  const before = requote(head + alignRows(rows).join(" \\\\\n") + " \\\\\n&", q);
   return { from: r.start, to: r.end, insert: before + requote(tail(tag), q), cursor: r.start + before.length };
 }
 
-// The cursor left a $$ block (old → pos) whose aligned ends in Chalk's empty "&" row (Enter was never pressed on
-// it) → {from, to, insert} dropping that row and the "\\" before it, or null.
+// The cursor left a derivation (old → pos) → {from, to, insert} tidying it, or null: empty "&" rows (Chalk's row
+// that Enter never closed) and a "\\" after the last row go, and a row still starting with Chalk's "&" (typed into,
+// then clicked away) is lined up at its relation, as Enter would have done.
 function leaveEdit(doc, old, pos) {
   const r = mathRanges(doc).find((m) => m.display && old >= m.start && old <= m.end);
   if (!r || (pos >= r.start && pos <= r.end)) return null;
-  const tex = doc.slice(r.from, r.to), m = /[ \t]*\\\\[ \t]*\n[ \t>]*&[ \t]*(?=\n[ \t>]*\\end\{aligned\}(?:\s*\\tag\*?\{[^{}]*\})?[\s>]*$)/.exec(tex);
-  return m && /^[\s>]*\\begin\{aligned\}/.test(tex) ? { from: r.from + m.index, to: r.from + m.index + m[0].length, insert: "" } : null;
+  const q = quoteOf(doc, r.start), { body, tag } = splitTag(unquote(doc.slice(r.from, r.to), q));
+  if (!/^\\begin\{aligned\}/.test(body.trim()) || !WRAP.test(body.trim())) return null;
+  const all = allRows(body), rows = all.filter((x) => !emptyRow(x));
+  const same = (x, y) => x.replace(/\s*&\s*/g, "&").trim() === y.replace(/\s*&\s*/g, "&").trim();   // spacing isn't a reason
+  if (!rows.length || (all.length === rows.length && alignRows(rows).every((x, i) => same(x, rows[i])))) return null;
+  return { from: r.start, to: r.end, insert: requote(derivation(rows, tag), q) };
 }
 
 // The run of $$ blocks around pos (only blank lines between them) → one aligned block. {from, to, insert} or {error}.
@@ -1114,7 +1138,7 @@ class Chalk extends Plugin {
       if (tr.docChanged || !tr.selection) return tr;
       const old = tr.startState.selection.main.head, pos = tr.selection.main.head;
       const doc = tr.startState.doc.toString(), ed = old !== pos && leaveEdit(doc, old, pos);
-      return ed ? [tr, { changes: { from: ed.from, to: ed.to }, sequential: true }] : tr;
+      return ed ? [tr, { changes: ed, sequential: true }] : tr;
     }));
     // A note Obsidian just made as "Untitled" (New note) is named by today's date instead.
     this.app.workspace.onLayoutReady(() => this.registerEvent(this.app.vault.on("create", (f) => {

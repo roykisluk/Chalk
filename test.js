@@ -201,6 +201,23 @@ assert.strictEqual(tg("$$x \\tag{1} ta|$$"), null);       // one tag per block
 assert.strictEqual(tg("$x ta|$"), null);                   // inline math takes no tag
 assert.strictEqual(tg("$$\\beta = sta|$$"), null);         // part of a word
 assert.strictEqual(tg("$$\\ta|$$"), null);
+// Enter on a middle row opens a row below it; Enter on an empty row ends the derivation; left-aligned lists stay
+const D = (...rows) => "$$\n\\begin{aligned}\n" + rows.join(" \\\\\n") + "\n\\end{aligned}\n$$";
+const ent2 = (d) => { const [x, c] = at(d), e = enterEdit(x, c); if (!e) return null; const [y, k] = apply(x, e); return y.slice(0, k) + "|" + y.slice(k); };
+assert.strictEqual(ent2(D("a &= b|", "&= c")), "$$\n\\begin{aligned}\na &= b \\\\\n&| \\\\\n&= c\n\\end{aligned}\n$$");   // cursor before the \\
+assert.strictEqual(ent2("$$\n\\begin{aligned}\na &= b \\\\|\n&= c\n\\end{aligned}\n$$"), "$$\n\\begin{aligned}\na &= b \\\\\n&| \\\\\n&= c\n\\end{aligned}\n$$");
+assert.strictEqual(ent2("$$\n\\begin{aligned}\na &= b \\\\\n&| \\\\\n&= c\n\\end{aligned}\n$$"), D("a &= b", "&= c") + "\n|");
+assert.strictEqual(ent2(D("& IR: u = t \\geq 0", "&IC: u \\geq v|")), D("& IR: u = t \\geq 0", "&IC: u \\geq v", "&|").replace("&| \\\\", "&|"));
+assert.strictEqual(ent2(D("a &= b", "&q = 8|")), D("a &= b", "q &= 8", "&|"));   // Chalk's "&" row → lined up
+assert.strictEqual(ent2("$$a = \\frac{1}{b|}$$"), D("a &= \\frac{1}{b}", "&|"));   // inside the last } still counts as the end
+// Leaving tidies: the "&" row Chalk left lined up, empty rows and a trailing \\ dropped; left-aligned lists kept
+const lv2 = (d) => { const e = leaveEdit(d, 20, d.length); return e && d.slice(0, e.from) + e.insert + d.slice(e.to); };
+assert.strictEqual(lv2(D("q_{2}(1-\\mu) &= 3", "&q_{2}=3-\\mu") + "\nx"), D("q_{2}(1-\\mu) &= 3", "q_{2} &=3-\\mu") + "\nx");
+assert.strictEqual(lv2("$$\n\\begin{aligned}\na &= b \\\\\n&= c \\\\\n\\end{aligned}\n$$\nx"), D("a &= b", "&= c") + "\nx");
+assert.strictEqual(lv2(D("a &= b", "&", "&= c") + "\nx"), D("a &= b", "&= c") + "\nx");
+assert.strictEqual(lv2(D("& IR: u = t", "&IC: u \\geq v") + "\nx"), null);
+assert.strictEqual(lv2(D("a &= b", "& \\iff c = d") + "\nx"), null);
+
 // Enter and leaving keep the tag after \end{aligned}
 const ent = (d) => { const [x, c] = at(d), e = enterEdit(x, c); const [y, k] = apply(x, e); return y.slice(0, k) + "|" + y.slice(k); };
 assert.strictEqual(ent("$$\nx = 1 \\tag{1}|\n$$"), "$$\n\\begin{aligned}\nx &= 1 \\\\\n&|\n\\end{aligned} \\tag{1}\n$$");

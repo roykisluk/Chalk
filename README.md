@@ -11,7 +11,7 @@ labels. Desktop only. Right-to-left (Hebrew) notes are supported too: see [RTL s
 | **⌥ click** math, raw or rendered | The item under the click is inserted at the cursor: the whole product between `+`, `−`, `=` and commas (`\mu q_{2}`, `q_{2}(1-\mu)`). A numerator or denominator gives all of it; the fraction bar gives the fraction. `=` gives its right side, `+`/`−` the signed item after it, a bracket or `√` its group. Holding ⌥ draws a box around what a click would take. A blank spot gives the whole equation. |
 | **⌥⌘ click** | Just the single symbol under the click, with its sub/superscripts. |
 | **⌥ drag** over raw LaTeX | The dragged span is inserted at the cursor. |
-| **Enter** at the end of a `$$` block | The block becomes `aligned`, with `&` before the first relation, and a new `&` row opens. **Enter** on that empty row ends the derivation. **Shift+Enter** is a plain newline. |
+| **Enter** at the end of a `$$` block | The block becomes `aligned`, with `&` before the first relation, and a new `&` row opens (also from inside a `\frac{…}{…}` that ends the row). **Enter** at the end of a middle row opens a row below it. **Enter** on an empty row ends the derivation. Clicking or arrowing out lines up the row you typed and drops empty rows. Rows you line up on the left (`& IR_1: …` on the first row) stay as typed. **Shift+Enter** is a plain newline. |
 | ⌘P **Merge into one derivation** | The `$$` blocks around the cursor (only blank lines between them) become one `aligned` block. |
 | A new note (setting, off by default) | It is named by date: `DD-MM-YY`, then `_2`, `_3`. |
 | ⌘P **Set note preset** | Adds front matter `chalk: recitation \| problem-set \| notes \| slides`. |

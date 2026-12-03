@@ -398,3 +398,17 @@ Suite's), so key handling can be tested without real typing.
   26 blocks probed; real ⌥ clicks on 3 blocks (88+30+33 glyphs) insert exactly what the hover box shows; raw clicks in
   Source mode. Known: `\underbrace{\geq}_{…}` isn't seen as a relation, so the underbraced row is one item; `max \ \mu`
   joins `max` to its item.
+- 2026-12-03 — **Derivations, second pass** (Roy: "test the aligned function more"). His two notes of the day showed
+  what goes wrong in real use: rows left as `&q_{2}=3-…` (typed on Chalk's new row, then clicked away — only Enter ran
+  `alignRow`), a stray `\\` after the last row, an empty `&` row left behind, and a constraints list deliberately lined
+  up on the left (`& IR_{1}: u_1 = … \geq 0` on every row) that one Enter would have wrecked (every leading `&` moved to
+  its `=`). Fixes: `alignRows` keeps a block as typed when its first row starts with `&` + a term, or two rows do (Chalk
+  never puts `&` on a first row); `leaveEdit` now rewrites the block when it has empty rows, a trailing `\\` or a row
+  that `alignRows` would move (spacing around `&` alone doesn't count); Enter at the end of a middle row opens a row below
+  (`& \\`), Enter on an empty middle row ends the derivation; Enter inside the closing `}` of a row-final `\frac`
+  (Latex Suite leaves the cursor there) counts as the end. Checked: `leaveEdit` over every block of 03-12-26,
+  03-12-26_2 and T6 changes exactly the 7 broken blocks and leaves the left-lined list alone; real key presses in a
+  hidden Obsidian with Roy's Latex Suite snippets (`dm` → block, `1/b` → `\frac`): new derivation, click away, arrow
+  down/up away, middle-row insert, empty middle row, two undos, a callout, a Hebrew recitation with `tag`, Enter
+  mid-row (plain newline), click in and out without typing (no change) — 0 MathJax errors.
+  Test trap: `vault.modify` then typing at once types into the editor's *old* text — set it with `editor.setValue`.
