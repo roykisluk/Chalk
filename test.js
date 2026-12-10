@@ -361,3 +361,34 @@ assert.strictEqual(spaced("= x^\\alpha", "y^{1-\\alpha}"), " y^{1-\\alpha}");   
 assert.strictEqual(spaced("= x^\\alpha", "\\beta"), "\\beta");
 assert.strictEqual(spaced("= x^2", "y"), "y");
 console.log("all passed");
+
+// v0.10: live align, \quad, space before / or a digit, \left( \right) after an insert
+{
+  const { liveAlign, quadEdit, spaceFirst, enlargeEdit } = require("./main.js");
+  const run = (d) => { const [x, k] = at(d), e = liveAlign(x, k); return e && e.changes.slice().sort((a, b) => b.from - a.from).reduce((t, c) => t.slice(0, c.from) + (c.insert || "") + t.slice(c.to ?? c.from), x); };
+  const blk = (row) => "$$\n\\begin{aligned}\ny &= a + b \\\\\n" + row + "\n\\end{aligned}\n$$";
+  assert.strictEqual(run(blk("&x =|")), blk("x &=").replace("|", ""));
+  assert.strictEqual(run(blk("& x = 3|")), blk("x &= 3"));
+  assert.strictEqual(run(blk("&x|")), null);                                    // no relation yet
+  assert.strictEqual(run(blk("&= c|")), null);                                  // already lined up
+  assert.strictEqual(run(blk("&x \\leq|")), blk("x &\\leq"));
+  assert.strictEqual(run("$$\n\\begin{aligned}\n& IR: u = 1 \\\\\n& IC: v =|\n\\end{aligned}\n$$"), null);   // left-lined list
+  assert.strictEqual(run("$$x =|$$"), null);
+  const q = (d) => { const [x, k] = at(d), e = quadEdit(x, k); return e && x.slice(0, e.from) + e.insert + x.slice(e.to); };
+  assert.strictEqual(q("$a = b |$"), "$a = b\\quad $");
+  assert.strictEqual(q("$a = b|$"), null);
+  assert.strictEqual(q("$a \\ |$"), null);
+  assert.strictEqual(q("$\\text{a |}$"), null);
+  assert.strictEqual(q("text |"), null);
+  const sf = (d, key) => spaceFirst(...at(d), key);
+  assert.ok(sf("$x \\geq|$", "1") && sf("$x =|$", "/") && sf("$$\n&|\n$$", "1"));
+  assert.ok(!sf("$x \\geq|$", "a") && !sf("$x =|$", ">") && !sf("$x \\geq |$", "1") && !sf("x =|", "1") && !sf("$\\text{a=|}$", "1"));
+  const en = (d) => { const [x, k] = at(d), e = enlargeEdit(x, k); return e && e.changes.slice().reverse().reduce((t, c) => t.slice(0, c.from) + c.insert + t.slice(c.from), x); };
+  assert.strictEqual(en("$0.5(\\sqrt{25-z}|+8)$"), "$0.5\\left(\\sqrt{25-z}+8\\right)$");
+  assert.strictEqual(en("$[\\frac{a}{b}|]$"), "$\\left[\\frac{a}{b}\\right]$");
+  assert.strictEqual(en("$(a+b|)$"), null);                                    // not tall
+  assert.strictEqual(en("$\\left(\\frac{a}{b}|\\right)$"), null);              // already sized
+  assert.strictEqual(en("$(\\frac{a}{b}|$"), null);                            // not closed
+  assert.strictEqual(en("$(x^{\\frac{1}{2}|})$"), "$\\left(x^{\\frac{1}{2}}\\right)$");
+}
+console.log("v0.10 ok");

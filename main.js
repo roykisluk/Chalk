@@ -379,6 +379,71 @@ function tagEdit(doc, pos) {
   return { changes: changes.sort((a, b) => a.from - b.from) };
 }
 
+// The cursor's row in a derivation still starts with Chalk's "&" and now has a relation (x typed, then =) →
+// {changes} moving the "&" to the relation, as Enter would, so the row lines up while it's typed. Left-lined lists
+// (alignRows keeps them) are left alone. doc/pos are after the edit.
+function liveAlign(doc, pos) {
+  const ls = doc.lastIndexOf("\n", pos - 1) + 1, le = doc.indexOf("\n", pos) < 0 ? doc.length : doc.indexOf("\n", pos);
+  const q = /^[ \t]*(?:>[ \t]?)*/.exec(doc.slice(ls, le))[0], lead = /^[ \t]*&[ \t]*/.exec(doc.slice(ls + q.length, le));
+  if (!lead) return null;
+  const rest = doc.slice(ls + q.length + lead[0].length, le), { rel, amp } = scan(rest);
+  if (!rel || amp) return null;
+  const r = mathRanges(doc).find((m) => m.display && pos >= m.from && pos <= m.to);
+  if (!r) return null;
+  const { body } = splitTag(unquote(doc.slice(r.from, r.to), quoteOf(doc, r.start)));
+  if (!/^\\begin\{aligned\}/.test(body.trim()) || !WRAP.test(body.trim())) return null;
+  const rows = rowsOf(body);
+  const left = (x) => /^&\s*[^\s=<>]/.test(x.trim()) && !!scan(x.trim().slice(1)).rel, n = rows.filter(left).length;
+  if (!rows.length || left(rows[0]) || n >= 2) return null;     // this row is the only one, so it's Chalk's new row
+  const at = ls + q.length + lead[0].length + rel;
+  return { changes: [{ from: ls + q.length, to: ls + q.length + lead[0].length }, { from: at, insert: /\s/.test(doc[at - 1]) ? "&" : " &" }] };
+}
+
+const inMath = (doc, pos) => mathRanges(doc).find((m) => pos >= m.from && pos <= m.to);
+// pos inside a \text{…} of the math s (spaces there are real).
+const inText = (s, k) => { const i = s.lastIndexOf("\\text{", k); return i >= 0 && close(s, i + 5, "{", "}") > k; };
+
+// Space typed in math right after a space → "\quad " (the space stays the only typed char). {from, to, insert} or null.
+function quadEdit(doc, pos) {
+  const r = inMath(doc, pos);
+  if (!r || doc[pos - 1] !== " " || doc[pos - 2] === "\\" || inText(doc.slice(r.from, r.to), pos - r.from)) return null;
+  return { from: pos - 1, to: pos, insert: "\\quad " };
+}
+
+// About to type key at pos in math right after a relation or "&" → true if a space should go in first, so "/" doesn't
+// pull the sign into a fraction and a digit isn't made its subscript (\geq1 → \geq_{1} by Latex Suite).
+const REL_END = /(?:[=&<>]|\\(?:leq?|geq?|neq?|equiv|approx|sim|simeq|cong|propto|to|implies|impliedby|iff|Rightarrow|Leftarrow|Leftrightarrow|rightarrow|leftarrow|gg|ll|in|notin|subset|subseteq|supset|supseteq))$/;
+function spaceFirst(doc, pos, key) {
+  if (!/^[0-9/]$/.test(key)) return false;
+  const r = inMath(doc, pos);
+  return !!r && REL_END.test(doc.slice(r.from, pos)) && !inText(doc.slice(r.from, r.to), pos - r.from);
+}
+
+// pos just after a ⌥ click insert inside plain ( ) or [ ] whose content is now tall (\frac, \sqrt, \sum…) →
+// {changes} making them \left( … \right), or null.
+function enlargeEdit(doc, pos) {
+  const r = inMath(doc, pos);
+  if (!r) return null;
+  const s = doc.slice(r.from, r.to), k = pos - r.from, stack = [];
+  for (let i = 0; i < k; i++) {
+    if (s[i] === "\\") { const e = cmdEnd(s, i); if (!/^\\(left|right|big|Big|bigg|Bigg)[lr]?$/.test(s.slice(i, e))) { i = e - 1; continue; }
+      const d = skipWs(s, e); i = s[d] === "\\" ? cmdEnd(s, d) - 1 : d; continue; }
+    if ("([{".includes(s[i])) stack.push(i);
+    else if (")]}".includes(s[i])) stack.pop();
+  }
+  const o = stack.reverse().find((i) => s[i] !== "{");
+  if (o === undefined) return null;
+  const want = s[o] === "(" ? ")" : "]";
+  let c = -1;
+  for (let i = o + 1, d = 0; i < s.length; i++) {
+    if (s[i] === "\\") { i = cmdEnd(s, i) - 1; continue; }
+    if ("([{".includes(s[i])) d++;
+    else if (")]}".includes(s[i])) { if (d === 0) { if (s[i] === want) c = i; break; } d--; }
+  }
+  if (c < 0 || !/\\(d?frac|sqrt|sum|prod|int|binom)\b/.test(s.slice(o + 1, c))) return null;
+  return { changes: [{ from: r.from + o, insert: "\\left" }, { from: r.from + c, insert: "\\right" }] };
+}
+
 // A new note's name: today as DD-MM-YY (Roy's notes are named so), then _2, _3… while taken(name) says it exists.
 function dateName(d, taken) {
   const two = (n) => String(n).padStart(2, "0"), base = two(d.getDate()) + "-" + two(d.getMonth() + 1) + "-" + two(d.getFullYear() % 100);
@@ -888,6 +953,30 @@ function renderedItem(el) {
   return nodes.length ? { latex: joinLatex(nodes), nodes } : null;
 }
 
+// ⌥ hover/click on a blank spot of rendered math (just above or below the glyphs) → the whole side of the relation at
+// that x, in the row at that y: {latex, nodes}, or null (then the whole equation, as before).
+function renderedSide(math, x, y) {
+  const rows = [...math.querySelectorAll("mjx-mtr")], inY = (n) => { const r = n.getBoundingClientRect(); return y >= r.top && y <= r.bottom; };
+  const level = rows.find(inY) || (rows.length ? null : math);
+  if (!level) return null;
+  const atoms = [], flat = (n) => { for (const c of n.children) c.hasAttribute("data-latex") && !/^mjx-mtd$/i.test(c.tagName) ? atoms.push(c) : flat(c); };
+  flat(level);
+  const k = atoms.findIndex((a) => { const r = a.getBoundingClientRect(); return r.width && x >= r.left && x <= r.right; });
+  if (k < 0) return null;
+  const lx = (a) => (a.getAttribute("data-latex") || "").trim(), mo = (a) => /^mjx-mo$/i.test(a.tagName);
+  const depth = [];
+  for (let i = 0, d = 0; i < atoms.length; i++) { if (mo(atoms[i]) && FENCE_CLOSE.test(lx(atoms[i]))) d--; depth.push(d); if (mo(atoms[i]) && FENCE_OPEN.test(lx(atoms[i]))) d++; }
+  const stop = (i) => depth[i] === 0 && mo(atoms[i]) && /^(rel|sep)$/.test(kindOf(lx(atoms[i])) || "");
+  if (stop(k)) return null;
+  let a = k, b = k;
+  while (a > 0 && !stop(a - 1)) a--;
+  while (b < atoms.length - 1 && !stop(b + 1)) b++;
+  const nodes = atoms.slice(a, b + 1);
+  while (nodes.length && isSpace(nodes[0])) nodes.shift();
+  while (nodes.length && isSpace(nodes[nodes.length - 1])) nodes.pop();
+  return nodes.length ? { latex: joinLatex(nodes), nodes } : null;
+}
+
 // ---------- editor: keep math left-to-right inside RTL lines ----------
 
 const ltrMath = Decoration.mark({ bidiIsolate: Direction.LTR, attributes: { style: "direction: ltr; unicode-bidi: isolate" } });
@@ -1133,6 +1222,28 @@ class Chalk extends Plugin {
       view.dispatch({ changes, selection: { anchor: changes.mapPos(from, 1) }, userEvent: "input" });
       return true;
     }));
+    // Two spaces in math → \quad (macOS may turn the second space into ". ": same thing).
+    this.registerEditorExtension(EditorView.inputHandler.of((view, from, to, text) => {
+      const sel = view.state.selection, doc = view.state.doc.toString();
+      if (sel.ranges.length > 1) return false;
+      const ed = text === " " && from === to ? quadEdit(doc, from) : text === ". " && to === from + 1 && doc[from] === " " ? quadEdit(doc, to) : null;
+      if (!ed) return false;
+      view.dispatch({ changes: ed, selection: { anchor: ed.from + ed.insert.length }, userEvent: "input" });
+      return true;
+    }));
+    // A derivation row typed after Chalk's "&" lines up at its relation as soon as the relation is typed.
+    this.registerEditorExtension(EditorState.transactionFilter.of((tr) => {
+      if (!tr.docChanged || tr.isUserEvent("undo") || tr.isUserEvent("redo") || !tr.selection || tr.selection.ranges.length > 1) return tr;
+      const ed = liveAlign(tr.newDoc.toString(), tr.selection.main.head);
+      return ed ? [tr, { changes: ed.changes, sequential: true }] : tr;
+    }));
+    // A digit or "/" typed right after = & \geq… in math gets a space first (keydown, before Latex Suite sees it).
+    this.registerDomEvent(window, "keydown", (e) => {
+      if (e.metaKey || e.ctrlKey || e.altKey || e.isComposing || e.key.length !== 1) return;
+      const cmEl = e.target.closest?.(".cm-editor"), view = cmEl && EditorView.findFromDOM(cmEl), sel = view?.state.selection;
+      if (!view || sel.ranges.length > 1 || !sel.main.empty || !spaceFirst(view.state.doc.toString(), sel.main.head, e.key)) return;
+      view.dispatch({ changes: { from: sel.main.head, insert: " " }, selection: { anchor: sel.main.head + 1 }, userEvent: "input" });
+    }, opts);
     // Leaving a derivation by click or arrow drops its empty "&" row (the same tidy-up as Enter on that row).
     this.registerEditorExtension(EditorState.transactionFilter.of((tr) => {
       if (tr.docChanged || !tr.selection) return tr;
@@ -1480,20 +1591,23 @@ class Chalk extends Plugin {
     return true;
   }
 
-  // PDF next to the note ("name.pdf", or "name - questions.pdf" without solutions), then opened. Slides go in a
-  // "name slides" folder with their .tex and images; a .tex edited since Chalk wrote it is never overwritten.
+  // Asks where to save the PDF (first time: next to the note, "name.pdf" or "name - questions.pdf"; then where this
+  // note's last export went), builds it and opens it. The save dialog asks before replacing a file. Slides write their
+  // .tex and images beside the PDF; a .tex edited since Chalk wrote it is never overwritten.
   async exportNote(view, solutions) {
     const fs = require("fs"), path = require("path"), os = require("os"), adapter = this.app.vault.adapter;
     const file = view.file, name = file.basename + (solutions ? "" : " - questions"), text = view.getViewData();
     const fm = this.app.metadataCache.getFileCache(file)?.frontmatter || {}, slides = presetOf(fm, text) === "slides";
-    const folder = (file.parent ? file.parent.path : "") + (slides ? "/" + file.basename + " slides" : "");
-    const rel = normalizePath(folder + "/" + name + ".pdf"), out = adapter.getFullPath(rel), texRel = rel.replace(/\.pdf$/, ".tex");
-    const data = (await this.loadData()) || {}, mine = data.exported || [];   // PDFs Chalk wrote: the only ones it overwrites
-    if (!mine.includes(rel) && (await adapter.exists(rel)))
-      return new Notice("Chalk: " + rel + " already exists and Chalk didn't write it. Rename it or the note.", 10000);
+    const data = (await this.loadData()) || {}, last = (data.exportDir || {})[file.path];
+    const near = adapter.getFullPath(normalizePath((file.parent ? file.parent.path : "") + (slides ? "/" + file.basename + " slides" : "")));
+    const pick = await require("electron").remote.dialog.showSaveDialog(require("electron").remote.getCurrentWindow(), { title: "Export " + name + ".pdf",
+      defaultPath: path.join(last && fs.existsSync(last) ? last : near, name + ".pdf"), filters: [{ name: "PDF", extensions: ["pdf"] }], properties: ["createDirectory"] });
+    if (pick.canceled || !pick.filePath) return;
+    const out = pick.filePath.replace(/(\.pdf)?$/i, ".pdf"), texFull = out.replace(/\.pdf$/i, ".tex");
+    const vaultRel = path.relative(adapter.getBasePath(), texFull), texRel = vaultRel.startsWith("..") ? texFull : normalizePath(vaultRel);
     const hash = (s) => require("crypto").createHash("sha1").update(s).digest("hex"), t0 = Date.now();
-    if (slides && (await adapter.exists(texRel)) && hash(await adapter.read(texRel)) !== (data.texHash || {})[texRel])
-      return new Notice("Chalk: " + texRel + " was edited after Chalk wrote it. Move or rename it to export again.", 10000);
+    if (slides && fs.existsSync(texFull) && hash(fs.readFileSync(texFull, "utf8")) !== (data.texHash || {})[texRel])
+      return new Notice("Chalk: " + texFull + " was edited after Chalk wrote it. Move or rename it to export again.", 10000);
     const dir = fs.mkdtempSync(path.join(os.tmpdir(), "chalk-"));
     const busy = new Notice("Chalk: exporting " + name + ".pdf…", 0);
     try {
@@ -1501,7 +1615,8 @@ class Chalk extends Plugin {
       const { missing, warnings } = await exportPdf({ text, name: file.basename, out, solutions, dir, fm,
         resolve: (src) => this.embed(src, file) });
       fs.rmSync(dir, { recursive: true, force: true });
-      if (!mine.includes(rel)) await this.saveData({ ...data, exported: [...mine, rel] });
+      const d = (await this.loadData()) || {};
+      await this.saveData({ ...d, exportDir: { ...d.exportDir, [file.path]: path.dirname(out) } });
       if (warnings) console.warn("Chalk export:", warnings);
       new Notice("Chalk: wrote " + name + ".pdf" + (missing.length ? "\nNot found: " + missing.join(", ") : ""), missing.length ? 10000 : 4000);
       require("electron").shell.openPath(out);
@@ -1511,10 +1626,9 @@ class Chalk extends Plugin {
       new Notice("Chalk: export failed. " + msg, 15000);
     } finally {
       busy.hide();
-      const tex = adapter.getFullPath(texRel);   // written this run, even if the PDF build then failed
-      if (slides && fs.existsSync(tex) && fs.statSync(tex).mtimeMs >= t0) {
+      if (slides && fs.existsSync(texFull) && fs.statSync(texFull).mtimeMs >= t0) {   // written this run, even if the PDF build then failed
         const d = (await this.loadData()) || {};
-        await this.saveData({ ...d, texHash: { ...d.texHash, [texRel]: hash(fs.readFileSync(tex, "utf8")) } });
+        await this.saveData({ ...d, texHash: { ...d.texHash, [texRel]: hash(fs.readFileSync(texFull, "utf8")) } });
       }
     }
   }
@@ -1551,6 +1665,8 @@ class Chalk extends Plugin {
     if (!editor || !text) return;
     const c = editor.getCursor("from");
     editor.replaceSelection(spaced(editor.getLine(c.line).slice(0, c.ch), text));
+    const big = enlargeEdit(editor.getValue(), editor.posToOffset(editor.getCursor()));   // ( ) around a \frac → \left( \right)
+    if (big) editor.cm.dispatch({ changes: big.changes, userEvent: "input" });
     editor.focus();
   }
 
@@ -1568,6 +1684,9 @@ class Chalk extends Plugin {
       const p = view.posAtDOM(widget), r = mathRanges(doc).find((m) => p >= m.start && p <= m.end);
       if (!r) return null;
       const n = fine && termNode(t), it = fine ? n && { latex: wholeEquation(n.getAttribute("data-latex")), nodes: [n] } : renderedItem(t);
+      const L = t.closest("[data-latex]"), blank = !t.closest("mjx-c") && (!L || WHOLE.test(L.tagName) || /^mjx-m(style|table)$/i.test(L.tagName));
+      const side = !fine && (blank || !it) && widget.querySelector("mjx-math"), sd = side && renderedSide(side, x, y);
+      if (sd) return { text: sd.latex, rect: union(sd.nodes.map((k) => k.getBoundingClientRect())), editor };
       if (it && it.latex) return { text: it.latex, rect: union(it.nodes.map((k) => k.getBoundingClientRect())), editor };
       return { text: wholeEquation(doc.slice(r.from, r.to)), rect: (widget.querySelector("mjx-container") || widget).getBoundingClientRect(), editor };
     }
@@ -1650,6 +1769,10 @@ module.exports.enterEdit = enterEdit;
 module.exports.mergeEdit = mergeEdit;
 module.exports.leaveEdit = leaveEdit;
 module.exports.tagEdit = tagEdit;
+module.exports.liveAlign = liveAlign;
+module.exports.quadEdit = quadEdit;
+module.exports.spaceFirst = spaceFirst;
+module.exports.enlargeEdit = enlargeEdit;
 module.exports.dateName = dateName;
 module.exports.exportText = exportText;
 module.exports.displayTex = displayTex;

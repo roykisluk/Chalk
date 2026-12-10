@@ -3,7 +3,7 @@
 // node dev/cdp.mjs click "x,y[,clicks[,alt]]" (CSS pixels; clicks=2 → double-click)   |   node dev/cdp.mjs key "א,KeyT" (key + position)   |   node dev/cdp.mjs paste
 import fs from "fs";
 const [, , cmd, arg] = process.argv;
-const list = await (await fetch("http://localhost:9333/json/list")).json();
+const list = await (await fetch("http://localhost:" + (process.env.CDP_PORT || 9333) + "/json/list")).json();
 const ws = new WebSocket(list.find((p) => p.type === "page" && p.url.includes("index.html")).webSocketDebuggerUrl);
 await new Promise((r) => (ws.onopen = r));
 let id = 0; const pending = new Map();

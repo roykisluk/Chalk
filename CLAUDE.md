@@ -18,8 +18,9 @@ Math-o-mir-style term picking for Roy's Obsidian vault (iCloud, `iCloud~md~obsid
   `aligned` block; refuses blocks with `\tag`/`\label` or gather/equation.
 - **Date names:** a note Obsidian creates as "Untitled…" (New note) is renamed to today, `DD-MM-YY` like Roy's notes,
   then `_2`, `_3`… in the same folder (`dateName`). Existing notes are never renamed. Setting, off by default (Roy's vault: on).
-- **Export PDF (v0.4):** commands *Export PDF* / *Export PDF without solutions* write `<note>.pdf` /
-  `<note> - questions.pdf` next to the note and open it; an existing PDF Chalk didn't write is never overwritten. Pipeline: `exportText` (Obsidian-only markdown → pandoc
+- **Export PDF (v0.4):** commands *Export PDF* / *Export PDF without solutions* ask where to save `<note>.pdf` /
+  `<note> - questions.pdf` (Electron save sheet; first next to the note, then the note's last folder, `data.json`
+  `exportDir`) and open it; the dialog itself asks before replacing. Pipeline: `exportText` (Obsidian-only markdown → pandoc
   markdown) → `pandoc -t json` → `shapeAst` (all reshaping, in JS, tested) → `pandoc -f json` + lualatex with the
   `TEMPLATE` string in `main.js` (no Lua filter, no extra files). Each run of `$$` blocks → one `align`, plain rows lined
   up at `=`, `align`/`aligned` rows kept as typed, one number on the last row. Embeds resolved by Obsidian; Excalidraw
@@ -412,3 +413,21 @@ Suite's), so key handling can be tested without real typing.
   down/up away, middle-row insert, empty middle row, two undos, a callout, a Hebrew recitation with `tag`, Enter
   mid-row (plain newline), click in and out without typing (no change) — 0 MathJax errors.
   Test trap: `vault.modify` then typing at once types into the editor's *old* text — set it with `editor.setValue`.
+- 2026-12-10 — Roy's six asks: (1) export asks where to save (`remote.dialog.showSaveDialog` on the Obsidian window;
+  the old `exported` list is gone — the dialog confirms a replace; `texHash` keys stay vault-relative inside the vault,
+  absolute outside). (2) **Row too far right until the next Enter:** Roy types a whole equation on Chalk's `&` row
+  (`&x = 3`), so `x` sits right of the `=` column; only Enter ran `alignRow`. `liveAlign` (transactionFilter, not on
+  undo/redo) moves the `&` as soon as a relation is in the row; left-lined lists untouched. (3) two spaces in math →
+  `\quad` (`quadEdit`; also catches macOS's ". " substitution — Roy has it on — **not checked with a real double-space**,
+  CDP keys don't trigger it). (4) **Root cause of "=_1" and "the sign trapped in the fraction":** Latex Suite's
+  `>=`→`\geq` etc. leave no space, so `1` hits its `([A-Za-z])(\d)` subscript rule and `/` takes `\geq` as the
+  numerator; `&` (Chalk's new row) isn't in `autofractionBreakingChars`. Fix: a window keydown (capture, before Latex
+  Suite) puts a space in before a digit or `/` after `= & < > \geq…` (`spaceFirst`). Only digits and `/`: a space before
+  letters would break `\le`→`\left`, `\in`→`\int`, `\to`→`\top`, and an eager space after `=` would break `=>`, `==`.
+  (5) `enlargeEdit` after a ⌥ insert: plain `( )`/`[ ]` around a `\frac/\sqrt/\sum…` → `\left( \right)` (separate undo
+  step). (6) ⌥ just above/below the glyphs → the whole side of the relation at that x (`renderedSide`); above a glyph,
+  `elementFromPoint` gives mjx-math / mtd / mstyle, which used to mean "whole equation". Inside `\sqrt` the sqrt box is hit,
+  so that still gives the root. Checked in a hidden second Obsidian (own profile, port 9334, Latex Suite + Roy's
+  snippets): `x=3/4` on a new row → `x &= \frac{3}{4}`, `&1/2` → `& \frac{1}{2}`, `>=1 =>` → `\geq 1 \implies`,
+  `x  y` → `x\quad y` (text outside math untouched), insert into `0.5(|+8)`, hover probes on a plain and an aligned
+  block, export with the dialog stubbed (default path, remembered folder, cancel). `dev/cdp.mjs` takes `CDP_PORT`.
