@@ -1,7 +1,7 @@
 {
 	"id": "chalk",
 	"name": "Chalk",
-	"version": "0.8.0",
+	"version": "0.10.0",
 	"minAppVersion": "1.4.0",
 	"description": "Pick LaTeX terms with Option+click, write aligned derivations, and export notes to PDF or beamer slides with pandoc.",
 	"author": "Roy Kisluk",
