@@ -953,22 +953,23 @@ function renderedItem(el) {
   return nodes.length ? { latex: joinLatex(nodes), nodes } : null;
 }
 
-// ⌥ hover/click on a blank spot of rendered math (just above or below the glyphs) → the whole side of the relation at
-// that x, in the row at that y: {latex, nodes}, or null (then the whole equation, as before).
+// ⌥ hover/click on a blank spot of rendered math (just above or below the glyphs) → the whole side of the relation
+// nearest x, in the row nearest y: {latex, nodes}, or null (beside the equation: the whole equation, as before).
 function renderedSide(math, x, y) {
-  const rows = [...math.querySelectorAll("mjx-mtr")], inY = (n) => { const r = n.getBoundingClientRect(); return y >= r.top && y <= r.bottom; };
-  const level = rows.find(inY) || (rows.length ? null : math);
-  if (!level) return null;
+  const M = math.getBoundingClientRect();
+  if (x < M.left || x > M.right) return null;                  // beside the equation: all of it
+  const far = (r, lo, hi, v) => (v < r[lo] ? r[lo] - v : v > r[hi] ? v - r[hi] : 0);
+  const near = (ns, lo, hi, v) => ns.reduce((b, n) => (!b || far(n.getBoundingClientRect(), lo, hi, v) < far(b.getBoundingClientRect(), lo, hi, v) ? n : b), null);
+  const level = near([...math.querySelectorAll("mjx-mtr")], "top", "bottom", y) || math;   // the row nearest y
   const atoms = [], flat = (n) => { for (const c of n.children) c.hasAttribute("data-latex") && !/^mjx-mtd$/i.test(c.tagName) ? atoms.push(c) : flat(c); };
   flat(level);
-  const k = atoms.findIndex((a) => { const r = a.getBoundingClientRect(); return r.width && x >= r.left && x <= r.right; });
-  if (k < 0) return null;
   const lx = (a) => (a.getAttribute("data-latex") || "").trim(), mo = (a) => /^mjx-mo$/i.test(a.tagName);
   const depth = [];
   for (let i = 0, d = 0; i < atoms.length; i++) { if (mo(atoms[i]) && FENCE_CLOSE.test(lx(atoms[i]))) d--; depth.push(d); if (mo(atoms[i]) && FENCE_OPEN.test(lx(atoms[i]))) d++; }
   const stop = (i) => depth[i] === 0 && mo(atoms[i]) && /^(rel|sep)$/.test(kindOf(lx(atoms[i])) || "");
-  if (stop(k)) return null;
-  let a = k, b = k;
+  const hit = near(atoms.filter((n, i) => !stop(i) && !isSpace(n) && n.getBoundingClientRect().width), "left", "right", x);
+  if (!hit) return null;                                        // the atom nearest x (gaps around = and + count)
+  let a = atoms.indexOf(hit), b = a;
   while (a > 0 && !stop(a - 1)) a--;
   while (b < atoms.length - 1 && !stop(b + 1)) b++;
   const nodes = atoms.slice(a, b + 1);
@@ -1226,7 +1227,9 @@ class Chalk extends Plugin {
     this.registerEditorExtension(EditorView.inputHandler.of((view, from, to, text) => {
       const sel = view.state.selection, doc = view.state.doc.toString();
       if (sel.ranges.length > 1) return false;
-      const ed = text === " " && from === to ? quadEdit(doc, from) : text === ". " && to === from + 1 && doc[from] === " " ? quadEdit(doc, to) : null;
+      // macOS's "period with double-space": the earlier space comes back as ". " (as "." before it, or ". " over it).
+      const head = sel.main.head, nd = doc.slice(0, from) + text + doc.slice(to), mac = doc[head - 1] === " " && nd.slice(head - 1, head + 1) === ". ";
+      const ed = mac ? quadEdit(doc, head) : text === " " && from === to ? quadEdit(doc, from) : null;
       if (!ed) return false;
       view.dispatch({ changes: ed, selection: { anchor: ed.from + ed.insert.length }, userEvent: "input" });
       return true;

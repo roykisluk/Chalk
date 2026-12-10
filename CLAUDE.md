@@ -431,3 +431,11 @@ Suite's), so key handling can be tested without real typing.
   snippets): `x=3/4` on a new row → `x &= \frac{3}{4}`, `&1/2` → `& \frac{1}{2}`, `>=1 =>` → `\geq 1 \implies`,
   `x  y` → `x\quad y` (text outside math untouched), insert into `0.5(|+8)`, hover probes on a plain and an aligned
   block, export with the dialog stubbed (default path, remembered folder, cancel). `dev/cdp.mjs` takes `CDP_PORT`.
+- 2026-12-10 — Roy, first real use: (a) ⌥ hover "too sensitive to the whole block": `renderedSide` gave up (→ whole
+  equation) whenever x fell in a gap between atoms — MathJax's spacing around `=` and `+` belongs to no atom's box — or
+  y missed every `mtr`. Now it takes the nearest non-sign atom and the nearest row; only beside the equation is it the
+  whole block (probe grid over two blocks: whole only left/right of them). (b) Double space still gave ".": the old
+  handler expected `". "` over the space; the fix checks the result instead (old char before the cursor " " and new
+  text there ". "), whatever shape the change arrives in. Checked by editing CM's DOM text node to ". " (→ `\quad`) and
+  " ." (a typed dot, kept). A real macOS substitution couldn't be produced: background CGEvent keys from cua landed
+  scrambled. Roy to confirm.
