@@ -69,7 +69,7 @@ labels. Works on desktop and on iPad with a keyboard (no PDF export there: see [
 
 ## Needs
 
-- Obsidian (tested on desktop 1.15).
+- Obsidian (tested on desktop 1.15 and on an iPad).
 - [Latex Suite](https://github.com/artisticat1/obsidian-latex-suite) for snippets.
 - [Excalidraw](https://github.com/zsviczian/obsidian-excalidraw-plugin) with **Excalidraw Extras** for LaTeX labels.
 - For PDF export (desktop only): [pandoc](https://pandoc.org) and LuaLaTeX.

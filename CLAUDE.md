@@ -451,4 +451,5 @@ Suite's), so key handling can be tested without real typing.
   Checked in real Obsidian 1.15.1 (Xvfb) with `app.emulateMobile(true)` + CDP `Input.dispatchTouchEvent`, with Latex Suite, Excalidraw and Extras:
   ⌥ tap rendered/raw, ⌥ drag, plain tap, T, K, strip, axes, double-tap edit; then mouse picking on desktop. Traps: Excalidraw's
   welcome dialog swallows the first taps; `Platform.isDesktopApp` stays true in emulation, so hidden export is a unit test only.
-  **Not checked: a real iPad** (WebKit's touch/⌥ events, trackpad, Enter, double space). Released before that check at Roy's request.
+  Released before a real-iPad check at Roy's request; Roy then went through the checklist on his iPad (⌥ tap, trackpad, Enter,
+  double space, T, double-tap edit, K): "Works".
