@@ -2,7 +2,7 @@
 
 An Obsidian plugin for writing and teaching math. You can pick LaTeX terms by clicking, write derivations without typing
 `align`, export problem sets, recitation handouts and beamer slides to PDF, and draw graphs in Excalidraw with LaTeX
-labels. Desktop only. Right-to-left (Hebrew) notes are supported too: see [RTL support](#rtl-support).
+labels. Works on desktop and on iPad with a keyboard (no PDF export there: see [iPad](#ipad)). Right-to-left (Hebrew) notes are supported too: see [RTL support](#rtl-support).
 
 ## Cheatsheet
 
@@ -69,10 +69,10 @@ labels. Desktop only. Right-to-left (Hebrew) notes are supported too: see [RTL s
 
 ## Needs
 
-- Obsidian desktop (tested on 1.15).
+- Obsidian (tested on desktop 1.15).
 - [Latex Suite](https://github.com/artisticat1/obsidian-latex-suite) for snippets.
 - [Excalidraw](https://github.com/zsviczian/obsidian-excalidraw-plugin) with **Excalidraw Extras** for LaTeX labels.
-- For PDF export: [pandoc](https://pandoc.org) and LuaLaTeX.
+- For PDF export (desktop only): [pandoc](https://pandoc.org) and LuaLaTeX.
 
 To install by hand, copy `main.js`, `manifest.json` and `styles.css` from the latest
 [release](https://github.com/roykisluk/Chalk/releases) into `<vault>/.obsidian/plugins/chalk/`, then enable Chalk
@@ -83,6 +83,16 @@ note; their keys still work), and the strip's colours. The first two are off by 
 
 From the terminal: `node dev/export.js note.md out.pdf [--no-solutions]`. To re-record the GIFs, start Obsidian with
 `--remote-debugging-port=9333` and run `node dev/demo.mjs all`.
+
+## iPad
+
+With a keyboard attached, the keys are the same as on a Mac:
+
+- **⌥ tap** or **⌥ drag** with a finger or Pencil picks math, like ⌥ click and ⌥ drag with a trackpad.
+- In Excalidraw, **T** then a tap opens the label editor, and a double tap on a label edits it.
+- PDF and slides export need pandoc and LaTeX, so those commands appear on desktop only.
+
+Needs iPadOS 16.4 or later. Without a keyboard there is no way to hold ⌥, so picking isn't available.
 
 ## RTL support
 

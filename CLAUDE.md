@@ -71,7 +71,8 @@ Math-o-mir-style term picking for Roy's Obsidian vault (iCloud, `iCloud~md~obsid
 - Plain JS, no build step. Obsidian's loader can't resolve relative `require`, so everything stays in `main.js`.
 - Don't edit the vault's `community-plugins.json` or plugin `data.json` while Obsidian is running —
   it holds them in memory and overwrites them. Enable/configure in the app.
-- `isDesktopOnly: true` — the vault syncs to iOS.
+- `isDesktopOnly: false` since v0.11 (iPad with a keyboard). Node/Electron (`require("fs")`, `Buffer`…) only inside the
+  export functions, never at load; `exportCmd` hides export where `Platform.isDesktopApp` is false.
 - Option, not Ctrl: on a Mac Ctrl+click is right-click (and plain Cmd+click is CodeMirror's add-cursor).
 - **Roadmap steps chain on their own (Roy, 2026-11-29).** The roadmap (v0.4 onward) is in Google Drive
   `Transfer/Chalk/CHALK-HANDOFF.md`. When a step works, its checks pass and it's pushed, update that file's status block,
@@ -439,3 +440,15 @@ Suite's), so key handling can be tested without real typing.
   text there ". "), whatever shape the change arrives in. Checked by editing CM's DOM text node to ". " (→ `\quad`) and
   " ." (a typed dot, kept). A real macOS substitution couldn't be produced: background CGEvent keys from cua landed
   scrambled. Roy to confirm.
+- 2026-12-11 — **v0.11 iPad** (Roy: "function like it does on my Mac, with a keyboard attached"). No on-screen buttons; export
+  stays on desktop (no pandoc/LaTeX there). The Mac mouse code is untouched; `touch()` sits beside it. Why each part exists:
+  (1) a tap moves the cursor before its mousedown, so the term would land at the tap → ⌥ touch is taken at `touchstart`;
+  ⌥ is read from the key events too (Chromium's simulated touches carry no `altKey`; iPadOS not known). (2) Excalidraw handles double
+  taps itself and prevents the first touch on iOS, so no `dblclick` → `touch()` counts taps, opens the label on release.
+  (3) A prevented touch sends no click, so `swallowClick` ate the next real tap → reset on every pointerdown. (4) Obsidian's
+  `.is-tablet button:not(.clickable-icon)` padding crushed the strip → same specificity in `styles.css`. (5) `syncScroll is not a function`
+  from the label editor's owner → no-op added. Lookbehind regexes need iPadOS 16.4.
+  Checked in real Obsidian 1.15.1 (Xvfb) with `app.emulateMobile(true)` + CDP `Input.dispatchTouchEvent`, with Latex Suite, Excalidraw and Extras:
+  ⌥ tap rendered/raw, ⌥ drag, plain tap, T, K, strip, axes, double-tap edit; then mouse picking on desktop. Traps: Excalidraw's
+  welcome dialog swallows the first taps; `Platform.isDesktopApp` stays true in emulation, so hidden export is a unit test only.
+  **Not checked: a real iPad** (WebKit's touch/⌥ events, trackpad, Enter, double space). Released before that check at Roy's request.

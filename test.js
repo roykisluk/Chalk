@@ -391,4 +391,29 @@ console.log("all passed");
   assert.strictEqual(en("$(\\frac{a}{b}|$"), null);                            // not closed
   assert.strictEqual(en("$(x^{\\frac{1}{2}|})$"), "$\\left(x^{\\frac{1}{2}}\\right)$");
 }
-console.log("v0.10 ok");
+// iPad: ⌥ touch picks (⌥ known only from the key events), a plain touch doesn't, a double tap opens a label on release.
+{
+  const Chalk = require("./main.js"), { Platform } = require("obsidian"), log = [];
+  const c = Object.assign(Object.create(Chalk.prototype), {
+    pickAt: () => ({ text: "x" }), insert: (t) => log.push(t), drawDouble: () => log.push("edit"), labelAt: () => onLabel });
+  let onLabel = null, stopped = 0;
+  const touch = (type, x = 10, n = type === "touchend" ? 0 : 1) => c.touch({ type, changedTouches: [{ target: {}, clientX: x, clientY: 10 }],
+    touches: Array(n), altKey: false, preventDefault() { stopped++; }, stopImmediatePropagation() {} });
+  const tap = (x) => { touch("touchstart", x); touch("touchend", x); };
+  tap(); tap();
+  assert.deepStrictEqual([log, stopped], [[], 0]);              // plain taps are left to Obsidian
+  c.mouse = { alt: true }; tap();
+  assert.deepStrictEqual(log, ["x"]);
+  assert.ok(stopped && !c.swallowClick);                        // the next tap's click isn't eaten
+  c.mouse.alt = false; onLabel = {}; tap(); touch("touchstart");
+  assert.deepStrictEqual(log, ["x"]);
+  touch("touchend");
+  assert.deepStrictEqual(log, ["x", "edit"]);
+  tap(10); tap(200);
+  assert.deepStrictEqual(log, ["x", "edit"]);                   // two taps apart are not a double tap
+  c.app = { workspace: { getActiveViewOfType: () => ({ file: {} }) } };
+  Platform.isDesktopApp = true; assert.strictEqual(c.exportCmd(true, true), true);
+  Platform.isDesktopApp = false; assert.strictEqual(c.exportCmd(true, true), false);
+}
+
+console.log("v0.11 ok");

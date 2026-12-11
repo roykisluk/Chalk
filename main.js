@@ -7,7 +7,7 @@
 // Enter on the empty row ends it. Command "Merge into one derivation" joins a run of $$ blocks.
 // Export PDF: pandoc + lualatex, by the note's preset (front matter "chalk: recitation | problem-set | notes | slides").
 const { Plugin, MarkdownView, Notice, Modal, Setting, SuggestModal, TFolder, normalizePath, loadMathJax,
-  setIcon, ItemView, PluginSettingTab } = require("obsidian");
+  setIcon, ItemView, PluginSettingTab, Platform } = require("obsidian");
 const { EditorView, Decoration, ViewPlugin, WidgetType, Direction, keymap } = require("@codemirror/view");
 const { RangeSetBuilder, Prec, EditorState, StateField } = require("@codemirror/state");
 
@@ -1155,7 +1155,7 @@ function markdownEditor(app, el) {
     MarkdownEditor = Object.getPrototypeOf(Object.getPrototypeOf(tmp.editMode)).constructor;
     tmp.unload();
   }
-  const owner = { app, onMarkdownScroll() {}, getMode: () => "source", file: null };
+  const owner = { app, onMarkdownScroll() {}, syncScroll() {}, getMode: () => "source", file: null };
   const ed = new MarkdownEditor(app, el, owner);
   owner.editMode = ed; owner.editor = ed.editor;
   return ed;
@@ -1193,11 +1193,13 @@ class Chalk extends Plugin {
     const opts = { capture: true };
     this.registerDomEvent(window, "mousedown", (e) => this.down(e), opts);
     this.registerDomEvent(window, "mouseup", (e) => this.up(e), opts);
+    for (const t of ["touchstart", "touchmove", "touchend", "touchcancel"])   // iPad; not passive: touch() stops what it takes
+      this.registerDomEvent(window, t, (e) => this.touch(e), { capture: true, passive: false });
     const look = (e) => this.hover(e);    // the ⌥ hover box
     this.registerDomEvent(window, "mousemove", look, { capture: true, passive: true });
     this.registerDomEvent(window, "keydown", look, opts);
     this.registerDomEvent(window, "keyup", look, opts);
-    this.registerDomEvent(window, "blur", () => this.box && this.box.hide());
+    this.registerDomEvent(window, "blur", () => { if (this.mouse) this.mouse.alt = this.mouse.meta = false; if (this.box) this.box.hide(); });
     this.registerDomEvent(window, "scroll", () => this.box && this.box.hide(), { capture: true, passive: true });
     this.register(() => this.box && this.box.remove());
     this.registerDomEvent(window, "click", (e) => {
@@ -1359,6 +1361,7 @@ class Chalk extends Plugin {
   }
 
   drawDown(e) {
+    this.swallowClick = false;   // a touch may never send the click an earlier press meant to swallow
     const a = this.armed;
     if (!a || e.target.closest?.(".chalk-strip")) return;
     this.disarm();
@@ -1377,15 +1380,22 @@ class Chalk extends Plugin {
     else this.labelEditor(a.view, e.clientX, e.clientY, p, "", null, null);
   }
 
-  // Double-click a LaTeX label (Chalk's or Excalidraw's own) → Chalk's editor with its source.
-  drawDouble(e) {
+  // The LaTeX label (Chalk's or Excalidraw's own) under a click: {view, el, eq} or null.
+  labelAt(e) {
     const view = this.drawView();
-    if (!view || e.target.tagName !== "CANVAS" || !view.contentEl.contains(e.target)) return;
+    if (!view || e.target.tagName !== "CANVAS" || !view.contentEl.contains(e.target)) return null;
     const p = this.toScene(view, e.clientX, e.clientY);
     const el = view.excalidrawAPI.getSceneElements().filter((x) => x.type === "image" &&
       p.x >= x.x && p.x <= x.x + x.width && p.y >= x.y && p.y <= x.y + x.height).pop();
     const eq = el && view.excalidrawData?.getEquation?.(el.fileId);
-    if (!eq) return;
+    return eq ? { view, el, eq } : null;
+  }
+
+  // Double-click a LaTeX label → Chalk's editor with its source.
+  drawDouble(e) {
+    const hit = this.labelAt(e);
+    if (!hit) return;
+    const { view, el, eq } = hit;
     this.stop(e);
     const { src, color } = labelSource(eq.latex), at = this.toScreen(view, el.x, el.y);
     this.labelEditor(view, at.x, at.y, { x: el.x, y: el.y }, src, color, el);
@@ -1589,7 +1599,7 @@ class Chalk extends Plugin {
 
   exportCmd(checking, solutions) {
     const view = this.app.workspace.getActiveViewOfType(MarkdownView);
-    if (!view || !view.file) return false;
+    if (!Platform.isDesktopApp || !view || !view.file) return false;   // pandoc and LaTeX don't run on iPad
     if (!checking) this.exportNote(view, solutions);
     return true;
   }
@@ -1733,6 +1743,36 @@ class Chalk extends Plugin {
     if (Math.hypot(e.clientX - d.x, e.clientY - d.y) < 4) return this.insert(d.text);
     const p2 = d.view.posAtCoords({ x: e.clientX, y: e.clientY });
     if (p2 != null) this.insert(d.doc.slice(Math.min(d.pos, p2), Math.max(d.pos, p2)).trim());
+  }
+
+  // Finger or Pencil with a keyboard (iPad): ⌥ tap / ⌥ drag pick as the mouse does, and a double tap edits a LaTeX label.
+  // Taken at touchstart: later, iPadOS has already moved the cursor to the tap, and the term would land there.
+  touch(e) {
+    const t = e.changedTouches[0], type = e.type, one = e.touches.length === 1;
+    const m = { target: t.target, clientX: t.clientX, clientY: t.clientY, button: 0, metaKey: e.metaKey || !!this.mouse?.meta,
+      altKey: e.altKey || !!this.mouse?.alt,       // the key events' ⌥, in case the touch doesn't carry it
+      preventDefault: () => e.preventDefault(), stopImmediatePropagation: () => e.stopImmediatePropagation() };
+    if (type === "touchstart") {
+      this.touched = null;
+      if (!one) { this.drag = null; this.tap = null; return; }   // a second finger: scroll or zoom
+      const last = this.tap, now = Date.now();
+      this.tap = { x: t.clientX, y: t.clientY, at: now };
+      this.swallowClick = false;
+      this.down(m);
+      if (this.swallowClick) this.touched = "pick";
+      else if (last && now - last.at < 300 && Math.hypot(t.clientX - last.x, t.clientY - last.y) < 20 && this.labelAt(m)) {
+        this.stop(e); this.touched = "label";      // opens on release, as T does
+      }
+      this.swallowClick = false;                   // a stopped touch sends no click
+      return;
+    }
+    if (!this.touched) return;
+    this.stop(e);
+    if (type === "touchmove") return;
+    if (type === "touchcancel") this.drag = null;
+    else if (this.touched === "pick") this.up(m);
+    else this.drawDouble(m);
+    this.touched = this.tap = null;
   }
 
   // Index of the character under the mouse (posAtCoords gives the nearest gap between chars).
