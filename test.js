@@ -208,11 +208,13 @@ assert.strictEqual(ent2(D("a &= b|", "&= c")), "$$\n\\begin{aligned}\na &= b \\\
 assert.strictEqual(ent2("$$\n\\begin{aligned}\na &= b \\\\|\n&= c\n\\end{aligned}\n$$"), "$$\n\\begin{aligned}\na &= b \\\\\n&| \\\\\n&= c\n\\end{aligned}\n$$");
 assert.strictEqual(ent2("$$\n\\begin{aligned}\na &= b \\\\\n&| \\\\\n&= c\n\\end{aligned}\n$$"), D("a &= b", "&= c") + "\n|");
 assert.strictEqual(ent2(D("& IR: u = t \\geq 0", "&IC: u \\geq v|")), D("& IR: u = t \\geq 0", "&IC: u \\geq v", "&|").replace("&| \\\\", "&|"));
-assert.strictEqual(ent2(D("a &= b", "&q = 8|")), D("a &= b", "q &= 8", "&|"));   // Chalk's "&" row → lined up
+assert.strictEqual(ent2(D("a &= b", "&q = 8|")), D("&a = b", "&q = 8", "&|"));   // a new statement → left-lined list
+assert.strictEqual(ent2(D("a &= b", "c &= d|")), D("a &= b", "c &= d", "&|"));     // lined up by hand: kept
+assert.strictEqual(ent2(D("a &= b", "&\\iff c = d|")), D("a &= b", "&\\iff c = d", "&|"));   // continues the chain
 assert.strictEqual(ent2("$$a = \\frac{1}{b|}$$"), D("a &= \\frac{1}{b}", "&|"));   // inside the last } still counts as the end
 // Leaving tidies: the "&" row Chalk left lined up, empty rows and a trailing \\ dropped; left-aligned lists kept
 const lv2 = (d) => { const e = leaveEdit(d, 20, d.length); return e && d.slice(0, e.from) + e.insert + d.slice(e.to); };
-assert.strictEqual(lv2(D("q_{2}(1-\\mu) &= 3", "&q_{2}=3-\\mu") + "\nx"), D("q_{2}(1-\\mu) &= 3", "q_{2} &=3-\\mu") + "\nx");
+assert.strictEqual(lv2(D("q_{2}(1-\\mu) &= 3", "&q_{2}=3-\\mu") + "\nx"), D("&q_{2}(1-\\mu) = 3", "&q_{2}=3-\\mu") + "\nx");
 assert.strictEqual(lv2("$$\n\\begin{aligned}\na &= b \\\\\n&= c \\\\\n\\end{aligned}\n$$\nx"), D("a &= b", "&= c") + "\nx");
 assert.strictEqual(lv2(D("a &= b", "&", "&= c") + "\nx"), D("a &= b", "&= c") + "\nx");
 assert.strictEqual(lv2(D("& IR: u = t", "&IC: u \\geq v") + "\nx"), null);
@@ -367,11 +369,13 @@ console.log("all passed");
   const { liveAlign, quadEdit, spaceFirst, enlargeEdit } = require("./main.js");
   const run = (d) => { const [x, k] = at(d), e = liveAlign(x, k); return e && e.changes.slice().sort((a, b) => b.from - a.from).reduce((t, c) => t.slice(0, c.from) + (c.insert || "") + t.slice(c.to ?? c.from), x); };
   const blk = (row) => "$$\n\\begin{aligned}\ny &= a + b \\\\\n" + row + "\n\\end{aligned}\n$$";
-  assert.strictEqual(run(blk("&x =|")), blk("x &=").replace("|", ""));
-  assert.strictEqual(run(blk("& x = 3|")), blk("x &= 3"));
+  const blkL = (row) => blk(row).replace("y &= a + b", "&y = a + b");
+  assert.strictEqual(run(blk("&x =|")), blkL("&x ="));                         // a new statement: rows go left
+  assert.strictEqual(run(blk("& x = 3|")), blkL("& x = 3"));
+  assert.strictEqual(run("> $$\n> \\begin{aligned}\n> y &= a \\\\\n> &x =|\n> \\end{aligned}\n> $$"), "> $$\n> \\begin{aligned}\n> &y = a \\\\\n> &x =\n> \\end{aligned}\n> $$");
   assert.strictEqual(run(blk("&x|")), null);                                    // no relation yet
   assert.strictEqual(run(blk("&= c|")), null);                                  // already lined up
-  assert.strictEqual(run(blk("&x \\leq|")), blk("x &\\leq"));
+  assert.strictEqual(run(blk("&x \\leq|")), blkL("&x \\leq"));
   assert.strictEqual(run("$$\n\\begin{aligned}\n& IR: u = 1 \\\\\n& IC: v =|\n\\end{aligned}\n$$"), null);   // left-lined list
   assert.strictEqual(run("$$x =|$$"), null);
   const q = (d) => { const [x, k] = at(d), e = quadEdit(x, k); return e && x.slice(0, e.from) + e.insert + x.slice(e.to); };

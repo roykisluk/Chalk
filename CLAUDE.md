@@ -453,3 +453,9 @@ Suite's), so key handling can be tested without real typing.
   welcome dialog swallows the first taps; `Platform.isDesktopApp` stays true in emulation, so hidden export is a unit test only.
   Released before a real-iPad check at Roy's request; Roy then went through the checklist on his iPad (⌥ tap, trackpad, Enter,
   double space, T, double-tap edit, K): "Works".
+- 2026-12-13 — Roy: "fix this" on `pc_1+\frac{(1-p)c_2}{1+r} = 1`, `c_2 = 0 \iff …`, `c_1 = 0 \iff …`. Rows 2–3 are new
+  statements, not `= …` steps, but `liveAlign` lined them up at `=`, so they hung under row 1's long left side. Roy chose
+  **flush left**: a later row with its own left side (`x = 1` or Chalk's `&x = 1`, not `x &= 1` lined up by hand, not
+  `= …`/`\iff …`) turns the block into a left-lined list (`ownSide` in `alignRows`; `liveAlign` now rewrites the other
+  rows' lines instead of moving the row's `&`). Hand-aligned blocks are never flipped on leave. His 13-12-26 block
+  rewritten by hand. Unit tests only, not re-checked in Obsidian.

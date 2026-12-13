@@ -216,7 +216,7 @@ const OTHER_ENV = /\\begin\{(align|alignat|gather|equation|multline|split|eqnarr
 // rel = index of the first relation (":=" counts from the ":"), amp = has its own "&", breaks = indices of "\\",
 // depth = the nesting left open at the end.
 function scan(s) {
-  let depth = 0, rel = null, amp = false;
+  let depth = 0, rel = null, amp = false, ampAt = null;
   const breaks = [];
   for (let j = 0; j < s.length;) {
     const c = s[j];
@@ -236,11 +236,11 @@ function scan(s) {
     }
     if (c === "{") depth++;
     else if (c === "}") depth--;
-    else if (depth === 0 && c === "&") amp = true;
+    else if (depth === 0 && c === "&") { if (!amp) ampAt = j; amp = true; }
     else if (depth === 0 && rel === null && /[=<>]/.test(c)) rel = c === "=" && s[j - 1] === ":" ? j - 1 : j;
     j++;
   }
-  return { rel, amp, breaks, depth };
+  return { rel, amp, ampAt, breaks, depth };
 }
 
 // One row with "&" before its first relation. A leading "&" (Chalk puts one on each new row) moves to the relation.
@@ -270,11 +270,19 @@ function allRows(tex) {
 const emptyRow = (r) => !r.replace(/^&/, "").trim();
 const rowsOf = (tex) => allRows(tex).filter((r) => !emptyRow(r));
 
+// A row without its first depth-0 "&".
+const unamp = (r) => { const t = r.trim(), a = scan(t).ampAt; return a === null ? t : (t.slice(0, a).trimEnd() + " " + t.slice(a + 1).trimStart()).trim(); };
+// A row after the first that starts a new statement: its own left side before the relation, not yet lined up by
+// hand ("x = 1" or Chalk's "&x = 1"; "x &= 1" was lined up on purpose, "= 1" continues the chain).
+const ownSide = (r) => { const s = r.trim().replace(/^&\s*/, ""), { rel, amp } = scan(s); return !amp && rel > 0; };
+
 // Rows lined up at their relation — unless the block is lined up on the left (rows start with "&" and a term, as
 // Roy types lists of constraints): its first row does, or two rows do. Chalk never puts "&" on a first row.
+// A later row with its own left side (a new statement, not "= …") makes the block such a list (Roy, 2026-12-13).
 function alignRows(rows) {
   const left = (r) => { const t = r.trim(); return t.startsWith("&") && !!t.slice(1).trim() && scan(t.slice(1).trim()).rel !== 0; };
-  return rows.length && (left(rows[0]) || rows.filter(left).length >= 2) ? rows.map((r) => r.trim()) : rows.map(alignRow);
+  if (rows.length && (left(rows[0]) || rows.filter(left).length >= 2)) return rows.map((r) => r.trim());
+  return rows.slice(1).some(ownSide) ? rows.map((r) => "&" + unamp(r)) : rows.map(alignRow);
 }
 
 // A block's own \tag{…} (depth 0: MathJax refuses one inside aligned, so it sits after \end{aligned}) →
@@ -379,9 +387,9 @@ function tagEdit(doc, pos) {
   return { changes: changes.sort((a, b) => a.from - b.from) };
 }
 
-// The cursor's row in a derivation still starts with Chalk's "&" and now has a relation (x typed, then =) →
-// {changes} moving the "&" to the relation, as Enter would, so the row lines up while it's typed. Left-lined lists
-// (alignRows keeps them) are left alone. doc/pos are after the edit.
+// The cursor's row in a derivation still starts with Chalk's "&" and now has its own left side and a relation (x
+// typed, then =) → {changes} turning the other rows into a left-lined list, as Enter would, so the block lines up
+// while it's typed. Left-lined lists (alignRows keeps them) are left alone. doc/pos are after the edit.
 function liveAlign(doc, pos) {
   const ls = doc.lastIndexOf("\n", pos - 1) + 1, le = doc.indexOf("\n", pos) < 0 ? doc.length : doc.indexOf("\n", pos);
   const q = /^[ \t]*(?:>[ \t]?)*/.exec(doc.slice(ls, le))[0], lead = /^[ \t]*&[ \t]*/.exec(doc.slice(ls + q.length, le));
@@ -395,8 +403,16 @@ function liveAlign(doc, pos) {
   const rows = rowsOf(body);
   const left = (x) => /^&\s*[^\s=<>]/.test(x.trim()) && !!scan(x.trim().slice(1)).rel, n = rows.filter(left).length;
   if (!rows.length || left(rows[0]) || n >= 2) return null;     // this row is the only one, so it's Chalk's new row
-  const at = ls + q.length + lead[0].length + rel;
-  return { changes: [{ from: ls + q.length, to: ls + q.length + lead[0].length }, { from: at, insert: /\s/.test(doc[at - 1]) ? "&" : " &" }] };
+  const changes = [];                       // ponytail: one row per line, as Chalk writes them
+  for (let a = r.from; a < r.to;) {
+    let b = doc.indexOf("\n", a);
+    if (b < 0 || b > r.to) b = r.to;
+    const s = a + /^[ \t]*(?:>[ \t]?)*/.exec(doc.slice(a, b))[0].length, row = /^(.*?)(\s*\\\\\s*)?$/.exec(doc.slice(s, b))[1];
+    if ((pos < a || pos > b) && row.trim() && !/^\\(begin|end)\{/.test(row.trim()) && !row.trim().startsWith("&"))
+      changes.push({ from: s, to: s + row.length, insert: "&" + unamp(row) });
+    a = b + 1;
+  }
+  return changes.length ? { changes } : null;
 }
 
 const inMath = (doc, pos) => mathRanges(doc).find((m) => pos >= m.from && pos <= m.to);
