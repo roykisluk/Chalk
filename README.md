@@ -63,6 +63,8 @@ labels. Works on desktop and on iPad with a keyboard (no PDF export there: see [
 
 ![Slides preset to beamer PDF](docs/slides.gif)
 
+Start from [templates/slides.md](templates/slides.md): a sample talk where each slide shows one feature.
+
 ### Excalidraw
 
 ![Strip, axes, LaTeX label, laser](docs/excalidraw.gif)
