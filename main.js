@@ -1385,17 +1385,18 @@ class Chalk extends Plugin {
     this.armed = null;
   }
 
-  // T arms the label editor (Excalidraw's text tool is the toolbar's A); K = laser. By key position, so the Hebrew
-  // layout works too (Excalidraw's own K reads the letter, so ל did nothing).
+  // T arms the label editor (Excalidraw's text tool is the toolbar's A); K = laser; D = pencil, and P (Excalidraw's
+  // pencil key) does nothing. By key position, so the Hebrew layout works too (Excalidraw's own keys read the letter).
   drawKey(e) {
     if (e.key === "Escape" && this.armed) return this.disarm();
-    if (!/^Key[TK]$/.test(e.code) || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat) return;
+    if (!/^Key[TKDP]$/.test(e.code) || e.metaKey || e.ctrlKey || e.altKey || e.shiftKey || e.repeat) return;
     if (e.target.closest?.("input, textarea, [contenteditable='true']") || document.querySelector(".modal-container")) return;
     const view = this.drawView();
     if (!view) return;
     this.stop(e);
     if (e.code === "KeyK") view.excalidrawAPI.setActiveTool({ type: "laser" });
-    else this.arm(view, "label");
+    else if (e.code === "KeyD") view.excalidrawAPI.setActiveTool({ type: "freedraw" });
+    else if (e.code === "KeyT") this.arm(view, "label");
   }
 
   drawDown(e) {
@@ -1566,6 +1567,10 @@ class Chalk extends Plugin {
       icon.createSpan({ cls: "ToolIcon__keybinding", text: "K" });
       b.onclick = () => view.excalidrawAPI.setActiveTool({ type: "laser" });
       eraser.after(b);
+    }
+    for (const [tool, key] of [["freedraw", "D"], ["diamond", "3"]]) {   // the key hints on Excalidraw's own buttons
+      const t = eraser.parentElement.querySelector(`[data-testid="toolbar-${tool}"] .ToolIcon__keybinding`)?.firstChild;
+      if (t && t.data !== key) t.data = key;      // not setText: a new node would wake the observer again
     }
     const on = view.excalidrawAPI?.getAppState?.().activeTool.type === "laser";
     b.toggleClass("ToolIcon--checked", on);

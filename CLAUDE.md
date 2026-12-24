@@ -64,6 +64,7 @@ Math-o-mir-style term picking for Roy's Obsidian vault (iCloud, `iCloud~md~obsid
   used (rectangle, diamond, ellipse, image, sticky note) are hidden by CSS; their keys still work. A **laser** button
   sits at the end of Excalidraw's main toolbar (a copy of its eraser button, re-added by a MutationObserver when the
   toolbar is redrawn); **K** selects it by key position, so the Hebrew layout's ל works too.
+  **D** = pencil the same way; **P** is swallowed (Roy, 2026-12-24); the diamond's key is 3, and both toolbar hints say so.
 
 ## Rules
 - Source of truth is this folder. `./install.sh` runs `node test.js` then copies `main.js` + `manifest.json` + `styles.css`

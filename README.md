@@ -28,6 +28,7 @@ labels. Works on desktop and on iPad with a keyboard (no PDF export there: see [
 | Excalidraw: **T**, then click | Opens a LaTeX label editor; your Latex Suite snippets work in it. **Enter** places the label in the current colour, **Esc** cancels. Double-click a label to edit it. |
 | Excalidraw strip (left edge) | Your colours (set in Settings) and solid / dashed / dotted, for the next stroke and the selection. The axes button: click the origin, then type the y label, Enter, the x label, Enter. |
 | Excalidraw: **K** | Laser pointer (it also has a toolbar button). |
+| Excalidraw: **D** | Draw (the pencil), instead of Excalidraw's **P**, which does nothing. The diamond is **3**. |
 
 ## Demos
 
@@ -81,7 +82,7 @@ To install by hand, copy `main.js`, `manifest.json` and `styles.css` from the la
 under Settings → Community plugins.
 
 Settings → Chalk: name new notes by date, hide Excalidraw's shape tools (rectangle, diamond, ellipse, image, sticky
-note; their keys still work), and the strip's colours. The first two are off by default.
+note; their keys still work, the diamond's is **3**), and the strip's colours. The first two are off by default.
 
 From the terminal: `node dev/export.js note.md out.pdf [--no-solutions]`. To re-record the GIFs, start Obsidian with
 `--remote-debugging-port=9333` and run `node dev/demo.mjs all`.
@@ -104,7 +105,7 @@ Chalk was built for Hebrew teaching notes, and right-to-left notes work througho
 - A note with Hebrew text is a Hebrew note, with no setting needed: questions read "שאלה N:", parts "א.", the
   solution marker is `פתרון:`. Notes without Hebrew are English. `lang: he` or `lang: en` in the front matter overrides.
 - A Hebrew note's PDF is set right-to-left in David CLM / Nachlieli CLM (the `culmus` fonts, in TeX Live), with the math LTR.
-- In Excalidraw, a Hebrew label stays plain text, and **T** and **K** work on the Hebrew keyboard layout.
+- In Excalidraw, a Hebrew label stays plain text, and **T**, **K** and **D** work on the Hebrew keyboard layout.
 - Slides are English only for now.
 
 ![Math stays left-to-right in a Hebrew note](docs/hebrew.gif)
