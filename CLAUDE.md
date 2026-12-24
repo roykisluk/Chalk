@@ -459,3 +459,12 @@ Suite's), so key handling can be tested without real typing.
   `= …`/`\iff …`) turns the block into a left-lined list (`ownSide` in `alignRows`; `liveAlign` now rewrites the other
   rows' lines instead of moving the row's `&`). Hand-aligned blocks are never flipped on leave. His 13-12-26 block
   rewritten by hand. Unit tests only, not re-checked in Obsidian.
+- 2026-12-24 — Roy's exported recitation: an Excalidraw drawing ran off the page's left edge. Cause: pandoc wraps an image
+  in `\pandocbounded` (shrink to the line/page) only when it has **no** width, and Chalk gives every drawing one (so does
+  `![[x|868]]`). Fix: `shapeAst` wraps images that have a width in the same macro; smaller ones keep their size. Same
+  page: payoffs like `0.4, -0.4` in a table printed as `0.4- ,0.4` (a cell with no Hebrew still took the page's RTL) →
+  `ltrCells` sets Hebrew-free cells in `\foreignlanguage{english}`. Trap: replacing a node inside `each()` with a wrapper
+  that holds a copy of it recurses forever → collect first. Checked with made-up images/tables through `dev/export.js`
+  (plain, list, callout, too tall); Roy's own note not re-exported (the shell can't read the vault: "Operation not
+  permitted"). Open: in the same PDF a table cell seems to have lost its line breaks (probably `<br>`, dropped by pandoc),
+  and mixed cells (Hebrew + `-3`) still put the minus on the wrong side.

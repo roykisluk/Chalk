@@ -257,6 +257,19 @@ a = shapeAst(note(), { fm: { chalk: "recitation", lang: "en" }, text: "שאלה"
 assert.strictEqual(a.meta.hebrew.c, false);                                               // lang: en wins
 assert.strictEqual(pasteSolution("---\nchalk: recitation\n---\n----\nq\n![](x.png)", 31, "![](x.png)").insert, "\n\nSolution:\n");
 
+// Export: an image with its own width still shrinks to the page; table cells with no Hebrew read left to right
+const cell = (...c) => [["", [], []], { t: "AlignDefault" }, 1, 1, [{ t: "Plain", c }]];
+const wide = () => ({ meta: {}, blocks: [
+  { t: "Para", c: [{ t: "Image", c: [["", [], [["width", "868px"]]], [], ["a.png", ""]] }] },
+  { t: "Table", c: [["", [], []], [null, []], [], [["", [], []], []],
+    [[["", [], []], 0, [], [[["", [], []], [cell(S("שמאל")), cell(S("0.4,"), { t: "Space" }, S("-0.4"))]]]]], [["", [], []], []]] }] });
+a = shapeAst(wide(), { fm: {}, text: "שאלה", name: "N", solutions: true, images: new Map() });
+const span = a.blocks[1].c[0].c[1], cells = a.blocks[2].c[4][0][3][0][1];
+assert.deepStrictEqual([span[0].c[1], span[1].t, span[1].c[2][0], span[2].c[1]], ["\\pandocbounded{", "Image", "a.png", "}"]);
+assert.deepStrictEqual([cells[0][4][0].c.length, cells[1][4][0].c[0].c[1]], [1, "\\foreignlanguage{english}{"]);
+a = shapeAst(wide(), { fm: { chalk: "notes", lang: "en" }, name: "N", solutions: true, images: new Map() });
+assert.strictEqual(a.blocks[1].c[4][0][3][0][1][1][4][0].c.length, 3);                   // English PDF: cells untouched
+
 // Slides: plain beamer for a later restyle — callouts → blocks, unnumbered math, images fit the slide, no questions
 const deck = () => ({ meta: {}, blocks: [
   { t: "Para", c: [M("a = b"), BR, M("= c")] },

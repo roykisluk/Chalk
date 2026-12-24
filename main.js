@@ -627,6 +627,15 @@ function blocks(bs, o) {
   });
 }
 
+// Table cells with no Hebrew read left to right in a Hebrew PDF too: "0.4, -0.4" came out as "0.4- ,0.4".
+function ltrCells(table) {
+  const [, , , head, bodies, foot] = table.c;
+  for (const [, cells] of [...head[1], ...bodies.flatMap((b) => [...b[2], ...b[3]]), ...foot[1]])
+    for (const cell of cells) for (const b of cell[4])
+      if (/^(Para|Plain)$/.test(b.t) && b.c.length && !HEB.test(JSON.stringify(b.c)))
+        b.c = [raw("RawInline", "\\foreignlanguage{english}{"), ...b.c, raw("RawInline", "}")];
+}
+
 // o: {fm, text (the note, for the default preset), name, solutions, images: Map(src → file name in the export folder, or null)}. Mutates and returns ast.
 function shapeAst(ast, o) {
   const fm = o.fm || {}, preset = presetOf(fm, o.text || "");
@@ -644,6 +653,12 @@ function shapeAst(ast, o) {
     // ponytail: every image fills a 0.7-height box (a set width is ignored); per-image sizes if sketches need them
     else if (n.t === "Image") Object.assign(n, raw("RawInline", "\\includegraphics[width=\\linewidth,height=0.7\\textheight,keepaspectratio]{" + n.c[2][0] + "}"));
   });
+  else {                                            // pandoc shrinks an image to the page only when it has no width of its own
+    const sized = [];                               // collected first: each() would walk into the wrapped copy
+    each(bs, (n) => { if (n.t === "Image" && n.c[0][2].some(([k]) => k === "width")) sized.push(n); });
+    for (const n of sized) Object.assign(n, { t: "Span", c: [["", [], []], [raw("RawInline", "\\pandocbounded{"), { ...n }, raw("RawInline", "}")]] });
+  }
+  if (hebrew) each(bs, (n) => { if (n.t === "Table") ltrCells(n); });
   if (preset === "recitation") {                    // each ---- starts the next question
     const segs = [[]];
     for (const b of bs) b.t === "HorizontalRule" ? segs.push([]) : segs[segs.length - 1].push(b);
@@ -689,10 +704,11 @@ async function exportPdf({ text, fm, name, out, solutions, resolve, dir }) {
     images.set(src, f);
     if (r.width) widths.set(f, r.width);
   }
-  shapeAst(ast, { fm, text, name, solutions, images });
   each(ast.blocks, (n) => {                           // drawings print at the size Obsidian shows them
-    if (n.t === "Image" && widths.has(n.c[2][0]) && !n.c[0][2].some(([k]) => k === "width")) n.c[0][2].push(["width", widths.get(n.c[2][0]) + "px"]);
+    const w = n.t === "Image" && widths.get(images.get(n.c[2][0]));
+    if (w && !n.c[0][2].some(([k]) => k === "width")) n.c[0][2].push(["width", w + "px"]);
   });
+  shapeAst(ast, { fm, text, name, solutions, images });
   fs.writeFileSync(path.join(dir, "note.json"), JSON.stringify(ast));
   const args = ["note.json", "-f", "json", "--template=chalk.latex", ...(slides ? ["-t", "beamer", "--slide-level=2", "--syntax-highlighting=none"] : [])];
   if (slides) {
