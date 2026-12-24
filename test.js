@@ -270,6 +270,14 @@ assert.deepStrictEqual([cells[0][4][0].c.length, cells[1][4][0].c[0].c[1]], [1, 
 a = shapeAst(wide(), { fm: { chalk: "notes", lang: "en" }, name: "N", solutions: true, images: new Map() });
 assert.strictEqual(a.blocks[1].c[4][0][3][0][1][1][4][0].c.length, 3);                   // English PDF: cells untouched
 
+a = shapeAst({ meta: {}, blocks: [{ t: "Para", c: [S("a"), { t: "RawInline", c: ["html", "<br>"] }, S("b")] }] }, { fm: {}, name: "N", solutions: true, images: new Map() });
+assert.deepStrictEqual(a.blocks[0].c, [S("a"), BR, S("b")]);                              // <br>: a line break, as in Obsidian
+
+const stacked = wide();
+stacked.blocks[1].c[4][0][3][0][1][0][4][0].c = [S("a"), BR, S("b")];
+a = shapeAst(stacked, { fm: { chalk: "notes", lang: "en" }, name: "N", solutions: true, images: new Map() });
+assert.ok(!JSON.stringify(a.blocks[1]).includes("LineBreak"));                            // stacked in the cell, table stays narrow
+
 // Slides: plain beamer for a later restyle — callouts → blocks, unnumbered math, images fit the slide, no questions
 const deck = () => ({ meta: {}, blocks: [
   { t: "Para", c: [M("a = b"), BR, M("= c")] },

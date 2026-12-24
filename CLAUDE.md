@@ -463,8 +463,10 @@ Suite's), so key handling can be tested without real typing.
   in `\pandocbounded` (shrink to the line/page) only when it has **no** width, and Chalk gives every drawing one (so does
   `![[x|868]]`). Fix: `shapeAst` wraps images that have a width in the same macro; smaller ones keep their size. Same
   page: payoffs like `0.4, -0.4` in a table printed as `0.4- ,0.4` (a cell with no Hebrew still took the page's RTL) →
-  `ltrCells` sets Hebrew-free cells in `\foreignlanguage{english}`. Trap: replacing a node inside `each()` with a wrapper
-  that holds a copy of it recurses forever → collect first. Checked with made-up images/tables through `dev/export.js`
-  (plain, list, callout, too tall); Roy's own note not re-exported (the shell can't read the vault: "Operation not
-  permitted"). Open: in the same PDF a table cell seems to have lost its line breaks (probably `<br>`, dropped by pandoc),
-  and mixed cells (Hebrew + `-3`) still put the minus on the wrong side.
+  Hebrew-free cells go in `\foreignlanguage{english}` (`shapeCells`). Trap: replacing a node inside `each()` with a wrapper
+  that holds a copy of it recurses forever → collect first. Also `<br>` was dropped (pandoc's LaTeX writer skips HTML), so
+  a cell's lines ran together → `LineBreak`; but pandoc then stretches a narrow table to the full page width, so in
+  those tables the lines are stacked in a small `tabular` instead. Checked by re-exporting Roy's 24-12-26_2 from his real
+  Obsidian (`showSaveDialog` stubbed over CDP): 4 drawings fit, all payoffs right. Open: a cell mixing Hebrew and a
+  plain `-3` still puts the minus on the wrong side (`$-3$` is fine). "Failed to load plugin chalk" showed once when the
+  plugin was toggled over CDP right after install; not reproduced on a second toggle or a fresh start, cause unknown.

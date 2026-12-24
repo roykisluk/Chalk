@@ -627,13 +627,18 @@ function blocks(bs, o) {
   });
 }
 
-// Table cells with no Hebrew read left to right in a Hebrew PDF too: "0.4, -0.4" came out as "0.4- ,0.4".
-function ltrCells(table) {
-  const [, , , head, bodies, foot] = table.c;
+// Table cells. With no Hebrew they read left to right in a Hebrew PDF too: "0.4, -0.4" came out as "0.4- ,0.4". A line
+// break in a table that fits the page is stacked by hand: pandoc would stretch the whole table to the page width.
+function shapeCells(table, hebrew) {
+  const [, , specs, head, bodies, foot] = table.c, narrow = specs.every(([, w]) => w.t === "ColWidthDefault");
   for (const [, cells] of [...head[1], ...bodies.flatMap((b) => [...b[2], ...b[3]]), ...foot[1]])
-    for (const cell of cells) for (const b of cell[4])
-      if (/^(Para|Plain)$/.test(b.t) && b.c.length && !HEB.test(JSON.stringify(b.c)))
-        b.c = [raw("RawInline", "\\foreignlanguage{english}{"), ...b.c, raw("RawInline", "}")];
+    for (const cell of cells) for (const b of cell[4]) {
+      if (!/^(Para|Plain)$/.test(b.t) || !b.c.length) continue;
+      const ltr = hebrew && !HEB.test(JSON.stringify(b.c));
+      if (narrow && b.c.some((x) => x.t === "LineBreak")) b.c = [raw("RawInline", "\\begin{tabular}[t]{@{}l@{}}"),
+        ...b.c.map((x) => (x.t === "LineBreak" ? raw("RawInline", "\\\\{}") : x)), raw("RawInline", "\\end{tabular}")];
+      if (ltr) b.c = [raw("RawInline", "\\foreignlanguage{english}{"), ...b.c, raw("RawInline", "}")];
+    }
 }
 
 // o: {fm, text (the note, for the default preset), name, solutions, images: Map(src → file name in the export folder, or null)}. Mutates and returns ast.
@@ -647,6 +652,7 @@ function shapeAst(ast, o) {
     if (f) n.c[2][0] = f;
     else Object.assign(n, { t: "Code", c: [["", [], []], "[missing: " + decodeURIComponent(n.c[2][0]) + "]"] });
   });
+  each(ast.blocks, (n) => { if (n.t === "RawInline" && /^<br\s*\/?>$/i.test(n.c[1])) { n.t = "LineBreak"; delete n.c; } });   // pandoc drops HTML
   let bs = blocks(PRESETS[preset].questions ? markSolutions(ast.blocks) : ast.blocks, o);
   if (o.slides) each(bs, (n) => {                   // plain beamer, for a later restyle: math unnumbered, images fit the slide
     if (n.t === "RawInline") n.c[1] = n.c[1].replace("\\vspace{-\\baselineskip}\n", "");
@@ -658,7 +664,7 @@ function shapeAst(ast, o) {
     each(bs, (n) => { if (n.t === "Image" && n.c[0][2].some(([k]) => k === "width")) sized.push(n); });
     for (const n of sized) Object.assign(n, { t: "Span", c: [["", [], []], [raw("RawInline", "\\pandocbounded{"), { ...n }, raw("RawInline", "}")]] });
   }
-  if (hebrew) each(bs, (n) => { if (n.t === "Table") ltrCells(n); });
+  each(bs, (n) => { if (n.t === "Table") shapeCells(n, hebrew); });
   if (preset === "recitation") {                    // each ---- starts the next question
     const segs = [[]];
     for (const b of bs) b.t === "HorizontalRule" ? segs.push([]) : segs[segs.length - 1].push(b);
