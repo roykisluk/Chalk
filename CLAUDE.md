@@ -76,7 +76,7 @@ Math-o-mir-style term picking for Roy's Obsidian vault (iCloud, `iCloud~md~obsid
   export functions, never at load; `exportCmd` hides export where `Platform.isDesktopApp` is false.
 - Option, not Ctrl: on a Mac Ctrl+click is right-click (and plain Cmd+click is CodeMirror's add-cursor).
 - **Roadmap steps chain on their own (Roy, 2026-11-29).** The roadmap (v0.4 onward) is in Google Drive
-  `Transfer/Chalk/CHALK-HANDOFF.md`. When a step works, its checks pass and it's pushed, update that file's status block,
+  `Archive/Transfer/Chalk/CHALK-HANDOFF.md`. When a step works, its checks pass and it's pushed, update that file's status block,
   then start the next step in a fresh Claude session yourself, without asking: from inside herdr, `herdr pane split
   --current --direction down --cwd <this folder> --no-focus`, then `herdr agent start chalk-vX --kind claude --pane <id>`
   (it may report `agent_not_ready` while Claude's banner loads; read the pane, it's usually at its prompt), then
